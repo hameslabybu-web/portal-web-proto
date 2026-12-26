@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>portal // web proto v1</title>
+<title>portal // web proto v2</title>
 </head>
 <body style="margin:0;background:#07090d;overflow:hidden">
 <!--GAME-->
@@ -16,6 +16,7 @@ html,body{margin:0;height:100%;width:100%;background:#07090d;overflow:hidden;fon
 #hudTop{position:absolute;top:16px;left:0;right:0;display:flex;justify-content:center;gap:12px;align-items:center;font-size:11.5px;letter-spacing:.18em}
 .pill{background:rgba(10,14,20,.62);border:1px solid rgba(140,180,230,.22);padding:7px 12px;border-radius:999px;backdrop-filter:blur(6px)}
 #timer{font-variant-numeric:tabular-nums;color:#fff}
+#fps{font-variant-numeric:tabular-nums;color:#9fe0ff}
 #lock{color:#ff6b76;border-color:rgba(255,90,110,.35);transition:color .25s,border-color .25s}
 #lock.on{color:#4dffa1;border-color:rgba(77,255,161,.45);text-shadow:0 0 12px rgba(77,255,161,.55)}
 #hudBottom{position:absolute;bottom:15px;left:0;right:0;display:flex;justify-content:center;gap:7px;flex-wrap:wrap;font-size:10.5px;letter-spacing:.08em;color:#9fb0c4}
@@ -39,11 +40,12 @@ html,body{margin:0;height:100%;width:100%;background:#07090d;overflow:hidden;fon
 <div id="app">
   <canvas id="game"></canvas>
   <div id="crosshair"></div>
-  <div id="hint">TEST CHAMBER 01 // WEB PROTO v1</div>
+  <div id="hint">TEST CHAMBER 01 // WEB PROTO v2</div>
   <div id="hud">
     <div id="hudTop">
       <span class="pill" id="timer">00:00.0</span>
       <span class="pill" id="lock">EXIT LOCKED</span>
+      <span class="pill" id="fps">-- FPS</span>
     </div>
     <div id="hudBottom">
       <span><b>LMB</b> blue portal</span>
@@ -57,7 +59,7 @@ html,body{margin:0;height:100%;width:100%;background:#07090d;overflow:hidden;fon
   <div id="flash"></div>
   <div id="overlay">
     <div id="card">
-      <h1>PORTAL<span>//</span>WEB <em>v1</em></h1>
+      <h1>PORTAL<span>//</span>WEB <em>v2</em></h1>
       <p class="sub" id="subText">A tiny test chamber: two portals, one momentum trick, one cube, one button. Put the cube on the pad, then find a way up to the exit.</p>
       <div id="controls">
         <div><b>WASD</b> move</div>
@@ -96,10 +98,15 @@ try {
   $('startBtn').textContent = 'WEBGL NOT AVAILABLE';
   return;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+var DPR_CAP = 1.5;
+var baseDPR = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+var resScale = 1;
+renderer.setPixelRatio(baseDPR * resScale);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.outputEncoding = THREE.sRGBEncoding;
 
 var scene = new THREE.Scene();
@@ -215,19 +222,16 @@ scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x39404d, 0.7));
 var sun = new THREE.DirectionalLight(0xffffff, 0.9);
 sun.position.set(7,13,5);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048,2048);
+sun.shadow.mapSize.set(1024,1024);
 sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
 sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 40;
 sun.shadow.bias = -0.0006;
 sun.target.position.set(0,0,-1);
 scene.add(sun.target); scene.add(sun);
-var plPos = [[-6,6.1,0],[6,6.1,0],[0,6.1,4.5]];
-for(lp=0; lp<3; lp++){
-  var pl = new THREE.PointLight(0xfff1dc, 0.65, 18, 1.5);
-  pl.position.set(plPos[lp][0], plPos[lp][1], plPos[lp][2]);
-  scene.add(pl);
-}
+var pl = new THREE.PointLight(0xfff1dc, 0.8, 22, 1.4);
+pl.position.set(0,6.1,1.5);
+scene.add(pl);
 
 /* ---------- button pad ---------- */
 var padPos = V3(-3.6, 0, 3.2);
@@ -286,6 +290,113 @@ cubeGroup.add(cubeLight);
 cubeGroup.position.copy(cube.pos);
 scene.add(cubeGroup);
 
+/* ---------- portal gun viewmodel ---------- */
+var gunGroup = new THREE.Group();
+var GUN_BASE = V3(0.335, -0.30, -0.52);
+gunGroup.position.copy(GUN_BASE);
+camera.add(gunGroup);
+function gunMat(color, emissive, rough, metal){
+  return new THREE.MeshStandardMaterial({
+    color: color, emissive: emissive === undefined ? color : emissive, emissiveIntensity: 0.24,
+    roughness: rough === undefined ? 0.55 : rough, metalness: metal === undefined ? 0.25 : metal,
+    depthTest: false, depthWrite: false
+  });
+}
+var GM = {
+  white: gunMat(0xf0f3f7, 0x39424f, 0.5, 0.15),
+  dark:  gunMat(0x262b33, 0x11151b, 0.6, 0.35),
+  grip:  gunMat(0x1b1f26, 0x0a0d11, 0.75, 0.2),
+  glove: gunMat(0x2c313a, 0x14181e, 0.8, 0.05),
+  suit:  gunMat(0xe3e7ec, 0x333b46, 0.65, 0.05),
+  orange:gunMat(0xff8a2a, 0x7a3a08, 0.5, 0.1),
+  blueGlow: new THREE.MeshBasicMaterial({ color:0x39a8ff, depthTest:false, depthWrite:false }),
+  orangeGlow: new THREE.MeshBasicMaterial({ color:0xff8a2a, depthTest:false, depthWrite:false }),
+  core: new THREE.MeshBasicMaterial({ color:0xcfe9ff, depthTest:false, depthWrite:false }),
+  flash: new THREE.MeshBasicMaterial({ color:0x8fd4ff, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthTest:false, depthWrite:false })
+};
+var gunOrder = 100;
+function gunPart(geo, mat, x, y, z, rx, ry, rz){
+  var mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx || 0, ry || 0, rz || 0);
+  mesh.renderOrder = gunOrder++;
+  mesh.frustumCulled = false;
+  gunGroup.add(mesh);
+  return mesh;
+}
+var BX = THREE.BoxGeometry, CY = THREE.CylinderGeometry;
+(function buildGun(){
+  var wpos = V3(0.075, -0.085, 0.06);
+  var wdir = V3(0.34, -0.34, 0.72).normalize();
+  function along(geo, mat, dist){
+    var m = new THREE.Mesh(geo, mat);
+    m.position.copy(wpos).addScaledVector(wdir, dist);
+    m.quaternion.setFromUnitVectors(V3(0,0,1), wdir);
+    m.renderOrder = gunOrder++;
+    m.frustumCulled = false;
+    gunGroup.add(m);
+    return m;
+  }
+  along(new BX(0.115,0.115,0.46), GM.suit, 0.21);
+  along(new BX(0.126,0.126,0.075), GM.orange, 0.085);
+  along(new BX(0.128,0.128,0.05), GM.dark, 0.005);
+  gunPart(new BX(0.10,0.085,0.14), GM.glove, 0.058, -0.062, 0.078, -0.25, 0, 0);
+  gunPart(new BX(0.026,0.05,0.10), GM.glove, 0.002, -0.108, 0.02, 0.45, 0, 0);
+  gunPart(new BX(0.026,0.05,0.10), GM.glove, 0.034, -0.112, 0.018, 0.45, 0, 0);
+  gunPart(new BX(0.026,0.05,0.10), GM.glove, 0.066, -0.106, 0.02, 0.45, 0, 0);
+  gunPart(new BX(0.026,0.07,0.055), GM.glove, -0.028, -0.086, 0.055, 0.2, 0, 0.55);
+  gunPart(new BX(0.06,0.21,0.075), GM.grip, 0.02, -0.125, 0.03, 0.32, 0, 0);
+  gunPart(new BX(0.10,0.125,0.36), GM.white, -0.02, 0.015, -0.11);
+  gunPart(new BX(0.115,0.15,0.09), GM.dark, -0.02, 0.005, 0.075);
+  gunPart(new BX(0.052,0.03,0.28), GM.dark, -0.02, 0.092, -0.12);
+  gunPart(new BX(0.075,0.06,0.20), GM.dark, -0.02, -0.065, -0.15);
+  gunPart(new BX(0.018,0.055,0.20), GM.blueGlow, -0.078, 0.02, -0.13);
+  gunPart(new BX(0.018,0.055,0.20), GM.orangeGlow, 0.038, 0.02, -0.13);
+  gunPart(new CY(0.066,0.078,0.17,18), GM.white, -0.02, 0.02, -0.34, PI/2, 0, 0);
+  gunPart(new CY(0.036,0.042,0.16,14), GM.dark, -0.02, 0.02, -0.44, PI/2, 0, 0);
+  for(var k=0;k<3;k++){
+    var ang = PI/2 + k*TAU/3;
+    var px = -0.02 + Math.cos(ang)*0.086, py = 0.02 + Math.sin(ang)*0.086;
+    gunPart(new BX(0.022,0.022,0.16), GM.dark, px, py, -0.50);
+    gunPart(new BX(0.03,0.03,0.04), GM.white, -0.02 + Math.cos(ang)*0.064, 0.02 + Math.sin(ang)*0.064, -0.585);
+  }
+  gunPart(new THREE.SphereGeometry(0.032, 12, 10), GM.core, -0.02, 0.02, -0.40);
+})();
+var muzzleFlash = gunPart(new THREE.SphereGeometry(0.085, 12, 10), GM.flash, -0.02, 0.02, -0.58);
+muzzleFlash.visible = false;
+muzzleFlash.renderOrder = 300;
+var gunAnim = { recoil: 0, flash: 0, bob: 0, swayX: 0, swayY: 0 };
+function gunOnShoot(idx){
+  gunAnim.recoil = 1;
+  gunAnim.flash = 1;
+  GM.flash.color.setHex(PORTAL_GLOW[idx]);
+  GM.core.color.setHex(PORTAL_GLOW[idx]);
+}
+function updateGun(dt, moving){
+  gunAnim.recoil = Math.max(0, gunAnim.recoil - dt*5.5);
+  gunAnim.flash = Math.max(0, gunAnim.flash - dt*9);
+  if(moving) gunAnim.bob += dt*9.5;
+  var k = Math.exp(-9*dt);
+  gunAnim.swayX *= k; gunAnim.swayY *= k;
+  var b = gunAnim.bob, mv = moving ? 1 : 0, rc = gunAnim.recoil;
+  gunGroup.position.set(
+    GUN_BASE.x + gunAnim.swayX*0.018 + Math.cos(b*0.5)*0.007*mv,
+    GUN_BASE.y + gunAnim.swayY*0.014 + Math.sin(b)*0.009*mv + rc*0.014,
+    GUN_BASE.z + rc*0.06
+  );
+  gunGroup.rotation.set(
+    0.02 + rc*0.16 + Math.sin(b*0.5)*0.006*mv - gunAnim.swayY*0.02,
+    -0.07 + gunAnim.swayX*0.035,
+    -0.03 + Math.cos(b*0.5)*0.012*mv
+  );
+  GM.flash.opacity = gunAnim.flash*0.85;
+  muzzleFlash.visible = gunAnim.flash > 0.02;
+  if(muzzleFlash.visible){
+    var s = 0.75 + gunAnim.flash*0.8;
+    muzzleFlash.scale.set(s,s,s);
+  }
+}
+
 /* ---------- portals ---------- */
 var PORTAL_R = 0.55;
 var PORTAL_COLORS = [0x39a8ff, 0xff8a2a];
@@ -296,7 +407,7 @@ function makePortal(idx){
   var group = new THREE.Group();
   group.visible = false;
   scene.add(group);
-  var rt = new THREE.WebGLRenderTarget(768, 432, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
+  var rt = new THREE.WebGLRenderTarget(640, 360, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
   rt.texture.wrapS = THREE.RepeatWrapping;
   rt.texture.repeat.x = -1;
   rt.texture.offset.x = 1;
@@ -342,6 +453,7 @@ var raycaster = new THREE.Raycaster();
 raycaster.far = 60;
 function shootPortal(idx){
   if(!lockedNow || won) return;
+  gunOnShoot(idx);
   var dir = V3();
   camera.getWorldDirection(dir);
   raycaster.set(camera.position, dir);
@@ -476,49 +588,68 @@ function playerOverlaps(pos){
   return false;
 }
 
+var _pvA = V3(), _pvB = V3(), _peA = V3();
+function bodyPortalOverlap(minx,maxx,miny,maxy,minz,maxz, p){
+  var n = p.normal, r = p.right, u = p.up;
+  var cx = (minx+maxx)*0.5, cy = (miny+maxy)*0.5, cz = (minz+maxz)*0.5;
+  var hx = (maxx-minx)*0.5, hy = (maxy-miny)*0.5, hz = (maxz-minz)*0.5;
+  var relx = cx - p.pos.x, rely = cy - p.pos.y, relz = cz - p.pos.z;
+  var dn = relx*n.x + rely*n.y + relz*n.z;
+  var en = Math.abs(n.x)*hx + Math.abs(n.y)*hy + Math.abs(n.z)*hz;
+  if(dn - en > 0.10 || dn + en < -0.02) return false;
+  var tx = relx*r.x + rely*r.y + relz*r.z;
+  var ty = relx*u.x + rely*u.y + relz*u.z;
+  var er = Math.abs(r.x)*hx + Math.abs(r.y)*hy + Math.abs(r.z)*hz;
+  var eu = Math.abs(u.x)*hx + Math.abs(u.y)*hy + Math.abs(u.z)*hz;
+  var qx = Math.max(0, Math.abs(tx) - er), qy = Math.max(0, Math.abs(ty) - eu);
+  return (qx*qx + qy*qy) <= (PORTAL_R*0.95)*(PORTAL_R*0.95);
+}
+function placeExit(out, normal){
+  if(!playerOverlaps(out)) return true;
+  var k, j;
+  for(k=1; k<=24; k++){
+    _peA.copy(out).addScaledVector(normal, 0.1*k);
+    if(_peA.y > -0.01 && !playerOverlaps(_peA)){ out.copy(_peA); return true; }
+  }
+  for(j=1; j<=24; j++){
+    _peA.copy(out); _peA.y = out.y + 0.12*j;
+    if(!playerOverlaps(_peA)){ out.copy(_peA); return true; }
+  }
+  return false;
+}
 function playerPortalCheck(){
   if(player.teleCooldown > 0) return false;
+  var hw = PLAYER_HALF;
+  var px = player.pos.x, py = player.pos.y, pz = player.pos.z;
   for(var i=0;i<2;i++){
     var a = portals[i], b = portals[1-i];
     if(!a.active || !b.active) continue;
-    var probes = [
-      V3(player.pos.x, player.pos.y+0.25, player.pos.z),
-      V3(player.pos.x, player.pos.y+0.9, player.pos.z),
-      V3(player.pos.x, player.pos.y+1.45, player.pos.z)
-    ];
-    for(var k=0;k<probes.length;k++){
-      var probe = probes[k];
-      var rel = probe.clone().sub(a.pos);
-      var dn = rel.dot(a.normal);
-      if(dn < -0.05 || dn > 0.55) continue;
-      var tx = rel.dot(a.right), ty = rel.dot(a.up);
-      if(tx*tx + ty*ty > (PORTAL_R*0.82)*(PORTAL_R*0.82)) continue;
-      if(player.vel.dot(a.normal) > -1.4) continue;
-      var relFeet = player.pos.clone().sub(a.pos);
-      var fx = relFeet.dot(a.right), fy = relFeet.dot(a.up);
-      var out = b.pos.clone()
-        .addScaledVector(b.right, -fx)
-        .addScaledVector(b.up, fy)
-        .addScaledVector(b.normal, PLAYER_HALF + 0.06);
-      var tries = 0;
-      while(playerOverlaps(out) && tries < 10){ out.y += 0.25; tries++; }
-      if(playerOverlaps(out)) continue;
-      var vl = V3(player.vel.dot(a.right), player.vel.dot(a.up), player.vel.dot(a.normal));
-      player.vel.set(0,0,0)
-        .addScaledVector(b.right, -vl.x)
-        .addScaledVector(b.up, vl.y)
-        .addScaledVector(b.normal, -vl.z);
-      var R = new THREE.Matrix4().multiplyMatrices(b.mat, RY_PI).multiply(a.inv);
-      var q = new THREE.Quaternion().setFromRotationMatrix(R);
-      var qCur = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
-      var fwd = V3(0,0,-1).applyQuaternion(qCur.premultiply(q));
-      player.pitch = clamp(Math.asin(clamp(fwd.y,-1,1)), -PI/2+0.02, PI/2-0.02);
-      player.yaw = Math.atan2(-fwd.x, -fwd.z);
-      player.pos.copy(out);
-      player.teleCooldown = 0.22;
-      player.grounded = false;
-      return true;
-    }
+    if(!bodyPortalOverlap(px-hw, px+hw, py, py+PLAYER_H, pz-hw, pz+hw, a)) continue;
+    var vn = player.vel.dot(a.normal);
+    var floorEnter = a.normal.y > 0.5 && Math.hypot(player.vel.x, player.vel.z) > 0.5;
+    if(vn > -0.8 && !floorEnter) continue;
+    var relFeet = _pvA.set(px - a.pos.x, py - a.pos.y, pz - a.pos.z);
+    var fx = relFeet.dot(a.right), fy = relFeet.dot(a.up);
+    var out = _pvB.copy(b.pos)
+      .addScaledVector(b.right, -fx)
+      .addScaledVector(b.up, fy)
+      .addScaledVector(b.normal, PLAYER_HALF + 0.06);
+    if(!placeExit(out, b.normal)){ player.teleCooldown = 0.12; continue; }
+    var vlx = player.vel.dot(a.right), vly = player.vel.dot(a.up), vlz = player.vel.dot(a.normal);
+    player.vel.set(0,0,0)
+      .addScaledVector(b.right, -vlx)
+      .addScaledVector(b.up, vly)
+      .addScaledVector(b.normal, -vlz);
+    var R = new THREE.Matrix4().multiplyMatrices(b.mat, RY_PI).multiply(a.inv);
+    var q = new THREE.Quaternion().setFromRotationMatrix(R);
+    var qCur = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+    var fwd = V3(0,0,-1).applyQuaternion(qCur.premultiply(q));
+    player.pitch = clamp(Math.asin(clamp(fwd.y,-1,1)), -PI/2+0.02, PI/2-0.02);
+    player.yaw = Math.atan2(-fwd.x, -fwd.z);
+    player.pos.copy(out);
+    player.teleCooldown = 0.22;
+    player.grounded = false;
+    return true;
   }
   return false;
 }
@@ -715,8 +846,7 @@ function triggerWin(){
 /* ---------- input ---------- */
 function keysReset(){ for(var k in keys) keys[k] = false; }
 
-overlay.addEventListener('click', function(e){
-  if(e.target && e.target.id === 'card') return;
+overlay.addEventListener('click', function(){
   requestLock();
 });
 
@@ -724,6 +854,7 @@ doc.addEventListener('pointerlockchange', function(){
   lockedNow = (doc.pointerLockElement === canvas);
   if(lockedNow){
     overlay.classList.add('hidden');
+    if(startBtn.blur) startBtn.blur();
     winInfo.classList.remove('show');
     startBtn.textContent = 'ENTER TEST CHAMBER';
     subText.textContent = 'Paused. WASD to move, SPACE to jump, LMB/RMB for portals, E to grab the cube.';
@@ -748,6 +879,8 @@ doc.addEventListener('mousemove', function(e){
   player.yaw -= e.movementX * sens;
   player.pitch -= e.movementY * sens;
   player.pitch = clamp(player.pitch, -PI/2+0.02, PI/2-0.02);
+  gunAnim.swayX = clamp(gunAnim.swayX - e.movementX*0.015, -1.5, 1.5);
+  gunAnim.swayY = clamp(gunAnim.swayY - e.movementY*0.015, -1.5, 1.5);
 });
 
 doc.addEventListener('mousedown', function(e){
@@ -771,11 +904,26 @@ window.addEventListener('blur', keysReset);
 var vcam = new THREE.PerspectiveCamera(78, 1, 0.03, 140);
 var clipPlane = new THREE.Plane();
 var tmpMat = new THREE.Matrix4();
+var _frustum = new THREE.Frustum();
+var _projScreen = new THREE.Matrix4();
+var _pSphere = new THREE.Sphere(V3(), 0.9);
+function portalIsVisible(p){
+  _pSphere.center.copy(p.pos);
+  if(!_frustum.intersectsSphere(_pSphere)) return false;
+  var cx = camera.position.x - p.pos.x, cy = camera.position.y - p.pos.y, cz = camera.position.z - p.pos.z;
+  return (cx*p.normal.x + cy*p.normal.y + cz*p.normal.z) > -0.3;
+}
 function renderPortalViews(){
   if(!(portals[0].active && portals[1].active)) return;
+  _projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _frustum.setFromProjectionMatrix(_projScreen);
+  var vis0 = portalIsVisible(portals[0]), vis1 = portalIsVisible(portals[1]);
+  if(!vis0 && !vis1) return;
   portals[0].group.visible = false;
   portals[1].group.visible = false;
+  gunGroup.visible = false;
   for(var i=0;i<2;i++){
+    if(!(i === 0 ? vis0 : vis1)) continue;
     var a = portals[i], b = portals[1-i];
     tmpMat.multiplyMatrices(b.mat, RY_PI).multiply(a.inv).multiply(camera.matrixWorld);
     vcam.position.setFromMatrixPosition(tmpMat);
@@ -794,25 +942,35 @@ function renderPortalViews(){
     renderer.setRenderTarget(null);
     renderer.clippingPlanes = [];
   }
-  portals[0].group.visible = true;
-  portals[1].group.visible = true;
+  portals[0].group.visible = portals[0].active;
+  portals[1].group.visible = portals[1].active;
+  gunGroup.visible = true;
 }
 
 /* ---------- resize ---------- */
+function resizePortals(w, h){
+  var rw = clamp(Math.floor(w*0.5), 240, 700);
+  var rh = clamp(Math.floor(h*0.5), 135, 400);
+  portals[0].rt.setSize(rw, rh);
+  portals[1].rt.setSize(rw, rh);
+}
 window.addEventListener('resize', function(){
   var w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  var rw = Math.min(1024, Math.max(320, Math.floor(w*0.8)));
-  var rh = Math.min(640, Math.max(180, Math.floor(h*0.8)));
-  portals[0].rt.setSize(rw, rh);
-  portals[1].rt.setSize(rw, rh);
+  resizePortals(w, h);
 });
 window.dispatchEvent(new Event('resize'));
 
 /* ---------- main loop ---------- */
 var lastT = performance.now();
+var fpsEMA = 60, frameEMA = 16.7, resTimer = 0, fpsTimer = 0;
+var fpsEl = $('fps');
+var camEuler = new THREE.Euler(0,0,0,'YXZ');
+function applyResScale(){
+  renderer.setPixelRatio(baseDPR * resScale);
+}
 function frame(){
   requestAnimationFrame(frame);
   var now = performance.now();
@@ -821,6 +979,7 @@ function frame(){
   if(dt > 0.05) dt = 0.05;
   if(dt < 0) dt = 0;
   var t = now * 0.001;
+  var moving = false;
 
   if(lockedNow && !won){
     physicsPlayer(dt);
@@ -836,11 +995,14 @@ function frame(){
     }
     elapsed = (now - startTime) / 1000;
     updateTimer(elapsed);
+    moving = player.grounded && (Math.abs(player.vel.x) + Math.abs(player.vel.z)) > 0.6;
   }
 
   camera.position.set(player.pos.x, player.pos.y + EYE, player.pos.z);
-  camera.quaternion.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+  camEuler.set(player.pitch, player.yaw, 0);
+  camera.quaternion.setFromEuler(camEuler);
   camera.updateMatrixWorld();
+  updateGun(dt, moving);
 
   for(var i=0;i<2;i++){
     var p = portals[i];
@@ -861,9 +1023,31 @@ function frame(){
     flashUntil = 0;
   }
 
+  renderer.shadowMap.needsUpdate = true;
   renderPortalViews();
   renderer.setRenderTarget(null);
   renderer.render(scene, camera);
+
+  var dtMS = dt * 1000;
+  if(dtMS > 0.5){
+    fpsEMA += (1000/dtMS - fpsEMA) * 0.08;
+    frameEMA += (dtMS - frameEMA) * 0.1;
+    fpsTimer += dtMS; resTimer += dtMS;
+    if(fpsTimer > 250){
+      fpsTimer = 0;
+      if(fpsEl) fpsEl.textContent = Math.round(fpsEMA) + ' FPS';
+    }
+    if(resTimer > 1200){
+      resTimer = 0;
+      if(frameEMA > 23 && resScale > 0.6){
+        resScale = Math.max(0.6, resScale - 0.1);
+        applyResScale();
+      } else if(frameEMA < 15 && resScale < 1){
+        resScale = Math.min(1, resScale + 0.05);
+        applyResScale();
+      }
+    }
+  }
 }
 
 resetState();

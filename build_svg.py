@@ -17,7 +17,7 @@ svg = (
     '    <html xmlns="http://www.w3.org/1999/xhtml">\n'
     '      <head>\n'
     '        <meta charset="utf-8"/>\n'
-    '        <title>portal // web proto v1</title>\n'
+    '        <title>portal // web proto v2</title>\n'
     '      </head>\n'
     '      <body style="margin:0;background:#07090d;overflow:hidden">\n'
     + game + '\n'

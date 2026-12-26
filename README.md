@@ -1,6 +1,8 @@
-# portal // web proto v1
+# portal // web proto v2
 
 A tiny first-person portal prototype for the browser: two linked portals with momentum, a carryable cube, a button, and one vertical climb. Built with Three.js (r128), zero build step, single self-contained HTML file.
+
+v2 adds a first-person portal gun + arm viewmodel (recoil, muzzle flash, mouse sway, walk bob), a big FPS pass (capped DPR, adaptive resolution, FPS counter, cheaper shadows/lights/portal render targets, portal views only rendered when visible), and portal traversal fixes (AABB-vs-portal-disc entry so floor portals and portals placed a little above the head or below the toes work, and safe exit placement so ceiling exits never drop you out of the map).
 
 ## Play
 
@@ -37,3 +39,6 @@ A tiny first-person portal prototype for the browser: two linked portals with mo
 - Portal teleport transform: `T = frame(exit) * Ry(pi) * frame(entry)^-1` applied to velocity, camera yaw/pitch, and the cube.
 - Portal view rendering: a virtual camera transformed by `T` renders the scene to a render target with a clipping plane at the exit wall; the textured quad has its U axis flipped.
 - Player/cube physics: axis-stepped AABB collision, gravity, portal triggers evaluated on the predicted position before collision resolution.
+- Player portal entry (v2): the player AABB is tested against the portal's normal band and disc (projected onto the portal's tangent rect), so any body overlap counts; floor portals trigger on horizontal walk speed, walls/ceilings on velocity into the portal.
+- Safe exits (v2): after mapping the player through the portal, the landing spot is pushed along the exit normal (and lifted vertically as fallback) until it is collision-free; ceiling exits drop you back into the room instead of above the roof.
+- Viewmodel (v2): gun group parented to the camera, `depthTest:false` materials drawn in explicit painter order, hidden while portal render targets are rendered.
