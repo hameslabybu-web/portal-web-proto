@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>portal // web proto v1</title>
+</head>
+<body style="margin:0;background:#07090d;overflow:hidden">
+<!--GAME-->
+<style>/*<![CDATA[*/
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;width:100%;background:#07090d;overflow:hidden;font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;color:#e8eef7}
+#game{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;outline:none}
+#crosshair{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 9px rgba(120,200,255,.75);pointer-events:none;opacity:.95}
+#hint{position:fixed;top:17px;left:18px;font-size:10px;letter-spacing:.22em;color:#6c7f95;pointer-events:none}
+#hud{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;user-select:none}
+#hudTop{position:absolute;top:16px;left:0;right:0;display:flex;justify-content:center;gap:12px;align-items:center;font-size:11.5px;letter-spacing:.18em}
+.pill{background:rgba(10,14,20,.62);border:1px solid rgba(140,180,230,.22);padding:7px 12px;border-radius:999px;backdrop-filter:blur(6px)}
+#timer{font-variant-numeric:tabular-nums;color:#fff}
+#lock{color:#ff6b76;border-color:rgba(255,90,110,.35);transition:color .25s,border-color .25s}
+#lock.on{color:#4dffa1;border-color:rgba(77,255,161,.45);text-shadow:0 0 12px rgba(77,255,161,.55)}
+#hudBottom{position:absolute;bottom:15px;left:0;right:0;display:flex;justify-content:center;gap:7px;flex-wrap:wrap;font-size:10.5px;letter-spacing:.08em;color:#9fb0c4}
+#hudBottom span{background:rgba(10,14,20,.55);border:1px solid rgba(140,180,230,.14);padding:5px 9px;border-radius:6px}
+#hudBottom b{color:#dbe7f5}
+#flash{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);font-size:11.5px;letter-spacing:.14em;color:#eaf3ff;background:rgba(8,12,18,.74);border:1px solid rgba(140,180,230,.2);padding:7px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+#overlay{position:fixed;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,rgba(14,22,36,.7),rgba(4,6,10,.93));backdrop-filter:blur(3px);cursor:pointer;padding:20px;z-index:10}
+#overlay.hidden{display:none}
+#card{max-width:580px;width:100%;background:linear-gradient(180deg,rgba(16,22,32,.92),rgba(10,14,20,.94));border:1px solid rgba(120,170,230,.22);border-radius:16px;padding:26px 30px;box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.05);text-align:center;cursor:default}
+#card h1{margin:0 0 6px;font-size:26px;letter-spacing:.14em;font-weight:800;color:#f2f7fd}
+#card h1 span{color:#3fa9ff}
+#card h1 em{font-style:normal;color:#ff8a2a;font-size:13px;letter-spacing:.2em;vertical-align:super;margin-left:4px}
+#card .sub{color:#93a4b8;font-size:12px;line-height:1.6;margin:0 0 16px}
+#controls{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px;font-size:11px;color:#a8b8ca;text-align:left;margin:0 auto 18px;max-width:430px}
+#controls b{color:#e9f1fa;display:inline-block;min-width:72px}
+#startBtn{font:inherit;font-size:12px;letter-spacing:.18em;padding:12px 22px;border-radius:10px;border:1px solid rgba(90,170,255,.5);background:linear-gradient(180deg,#2f8fe8,#1d6dc0);color:#fff;cursor:pointer;box-shadow:0 10px 30px rgba(30,120,220,.35)}
+#startBtn:hover{filter:brightness(1.12)}
+#winInfo{display:none;margin-top:16px;font-size:12px;color:#4dffa1;letter-spacing:.1em}
+#winInfo.show{display:block}
+/*]]>*/</style>
+<div id="app">
+  <canvas id="game"></canvas>
+  <div id="crosshair"></div>
+  <div id="hint">TEST CHAMBER 01 // WEB PROTO v1</div>
+  <div id="hud">
+    <div id="hudTop">
+      <span class="pill" id="timer">00:00.0</span>
+      <span class="pill" id="lock">EXIT LOCKED</span>
+    </div>
+    <div id="hudBottom">
+      <span><b>LMB</b> blue portal</span>
+      <span><b>RMB</b> orange portal</span>
+      <span><b>E</b> grab / drop cube</span>
+      <span><b>WASD</b> move</span>
+      <span><b>SPACE</b> jump</span>
+      <span><b>R</b> reset</span>
+    </div>
+  </div>
+  <div id="flash"></div>
+  <div id="overlay">
+    <div id="card">
+      <h1>PORTAL<span>//</span>WEB <em>v1</em></h1>
+      <p class="sub" id="subText">A tiny test chamber: two portals, one momentum trick, one cube, one button. Put the cube on the pad, then find a way up to the exit.</p>
+      <div id="controls">
+        <div><b>WASD</b> move</div>
+        <div><b>MOUSE</b> look</div>
+        <div><b>LMB</b> shoot blue portal</div>
+        <div><b>RMB</b> shoot orange portal</div>
+        <div><b>SPACE</b> jump</div>
+        <div><b>E</b> grab / drop cube</div>
+        <div><b>R</b> reset chamber</div>
+        <div><b>ESC</b> release mouse</div>
+      </div>
+      <button id="startBtn">ENTER TEST CHAMBER</button>
+      <div id="winInfo"></div>
+    </div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>//<![CDATA[
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var THREE = window.THREE;
+if(!THREE){ $('startBtn').textContent = 'THREE.JS FAILED TO LOAD'; return; }
+var doc = document;
+var V3 = function(x,y,z){ return new THREE.Vector3(x||0,y||0,z||0); };
+var clamp = function(v,a,b){ return Math.max(a, Math.min(b, v)); };
+var PI = Math.PI, TAU = PI*2;
+var RY_PI = new THREE.Matrix4().makeRotationY(PI);
+
+/* ---------- renderer / scene ---------- */
+var canvas = $('game');
+var renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  $('startBtn').textContent = 'WEBGL NOT AVAILABLE';
+  return;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090c11);
+scene.fog = new THREE.Fog(0x090c11, 30, 72);
+var camera = new THREE.PerspectiveCamera(78, window.innerWidth/window.innerHeight, 0.05, 140);
+scene.add(camera);
+
+/* ---------- textures & materials ---------- */
+function makeCanvas(w,h,draw){
+  var c = doc.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  return c;
+}
+function panelDraw(g,w,h,base,line,inner,bolts){
+  g.fillStyle = base; g.fillRect(0,0,w,h);
+  var grd = g.createLinearGradient(0,0,w,h);
+  grd.addColorStop(0,'rgba(255,255,255,0.10)');
+  grd.addColorStop(0.45,'rgba(255,255,255,0)');
+  grd.addColorStop(1,'rgba(0,0,0,0.12)');
+  g.fillStyle = grd; g.fillRect(0,0,w,h);
+  g.strokeStyle = line; g.lineWidth = 4; g.strokeRect(2,2,w-4,h-4);
+  g.strokeStyle = inner; g.lineWidth = 2; g.strokeRect(16,16,w-32,h-32);
+  if(bolts){
+    g.fillStyle = line;
+    var pts = [[12,12],[w-12,12],[12,h-12],[w-12,h-12]];
+    for(var i=0;i<pts.length;i++){ g.beginPath(); g.arc(pts[i][0],pts[i][1],3,0,TAU); g.fill(); }
+  }
+}
+var CAN = {
+  wall:  makeCanvas(256,256,function(g,w,h){ panelDraw(g,w,h,'#e4e8ee','rgba(70,84,104,0.55)','rgba(70,84,104,0.20)',true); }),
+  floor: makeCanvas(256,256,function(g,w,h){ panelDraw(g,w,h,'#aeb8c4','rgba(34,42,54,0.65)','rgba(34,42,54,0.25)',false); }),
+  ceil:  makeCanvas(256,256,function(g,w,h){ panelDraw(g,w,h,'#262d38','rgba(0,0,0,0.6)','rgba(255,255,255,0.05)',false); }),
+  block: makeCanvas(256,256,function(g,w,h){ panelDraw(g,w,h,'#d7dde6','rgba(70,84,104,0.5)','rgba(70,84,104,0.18)',true); }),
+  dark:  makeCanvas(256,256,function(g,w,h){ panelDraw(g,w,h,'#39424f','rgba(0,0,0,0.45)','rgba(255,255,255,0.06)',false); })
+};
+function tex(cnv, rx, ry){
+  var t = new THREE.CanvasTexture(cnv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx || 1, ry || 1);
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = 8;
+  return t;
+}
+function matFor(cnv, rx, ry, opt){
+  var m = new THREE.MeshStandardMaterial({ map: tex(cnv, rx, ry), roughness: 0.82, metalness: 0.06 });
+  if(opt) Object.assign(m, opt);
+  return m;
+}
+
+/* ---------- level ---------- */
+var colliders = [];
+var shootables = [];
+function addBoxMesh(size, pos, mat, opt){
+  opt = opt || {};
+  var mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  mesh.castShadow = opt.castShadow !== false;
+  mesh.receiveShadow = true;
+  mesh.userData.portalable = !!opt.portalable;
+  mesh.userData.shootable = opt.shoot !== false;
+  if(opt.region){
+    mesh.userData.region = new THREE.Box3(V3(opt.region[0][0],opt.region[0][1],opt.region[0][2]), V3(opt.region[1][0],opt.region[1][1],opt.region[1][2]));
+  }
+  scene.add(mesh);
+  if(opt.collide !== false){
+    colliders.push(new THREE.Box3().setFromCenterAndSize(V3(pos[0],pos[1],pos[2]), V3(size[0],size[1],size[2])));
+  }
+  if(mesh.userData.shootable){
+    shootables.push(mesh);
+  }
+  return mesh;
+}
+
+/* room shell: inner bounds x[-12,12] y[0,7] z[-9,9] */
+addBoxMesh([24.6,0.6,18.6], [0,-0.3,0], matFor(CAN.floor,12,9,{roughness:0.9}), { portalable:true, region:[[-12,0,-9],[12,0,9]] });
+addBoxMesh([24.6,0.6,18.6], [0,7.3,0], matFor(CAN.ceil,12,9,{roughness:0.95}), { portalable:true, region:[[-12,7,-9],[12,7,9]], castShadow:false });
+addBoxMesh([24.6,7.6,0.6], [0,3.8,-9.3], matFor(CAN.wall,12,3), { portalable:true, region:[[-12,0,-9],[12,7,-9]] });
+addBoxMesh([24.6,7.6,0.6], [0,3.8, 9.3], matFor(CAN.wall,12,3), { portalable:true, region:[[-12,0,9],[12,7,9]] });
+addBoxMesh([0.6,7.6,18.6], [-12.3,3.8,0], matFor(CAN.wall,9,3), { portalable:true, region:[[-12,0,-9],[-12,7,9]] });
+addBoxMesh([0.6,7.6,18.6], [ 12.3,3.8,0], matFor(CAN.wall,9,3), { portalable:true, region:[[12,0,-9],[12,7,9]] });
+
+/* exit ledge block: top at y=4, front at z=-5.5 */
+addBoxMesh([10,4,3.5], [0,2,-7.25], matFor(CAN.block,5,2), { portalable:true, region:[[-5,0,-9],[5,4,-5.5]] });
+
+/* corner pillars (decor, not portalable) */
+var sx, sz;
+for(sx=-1; sx<=1; sx+=2){ for(sz=-1; sz<=1; sz+=2){
+  addBoxMesh([0.6,7,0.6], [sx*11.7,3.5,sz*8.7], matFor(CAN.dark,1,4), {});
+} }
+
+/* crates (obstacles, not portalable) */
+addBoxMesh([1.6,1.6,1.6], [5.6,0.8,1.6], matFor(CAN.dark,1,1), {});
+addBoxMesh([1.1,1.1,1.1], [-6.4,0.55,5.2], matFor(CAN.dark,1,1), {});
+
+/* floor trim strips (visual only) */
+var trimMat = new THREE.MeshStandardMaterial({ color:0x232a34, roughness:0.6, metalness:0.3 });
+addBoxMesh([24,0.16,0.07], [0,0.08,-8.96], trimMat, { collide:false, shoot:false, castShadow:false });
+addBoxMesh([24,0.16,0.07], [0,0.08, 8.96], trimMat, { collide:false, shoot:false, castShadow:false });
+addBoxMesh([0.07,0.16,18], [-11.96,0.08,0], trimMat, { collide:false, shoot:false, castShadow:false });
+addBoxMesh([0.07,0.16,18], [ 11.96,0.08,0], trimMat, { collide:false, shoot:false, castShadow:false });
+
+/* ceiling light panels */
+var lightMat = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
+var lp;
+for(lp=0; lp<3; lp++){
+  var lpPos = [[-6,6.93,-1],[0,6.93,2.5],[6,6.93,-1]][lp];
+  addBoxMesh([3.4,0.12,1.1], lpPos, lightMat, { collide:false, shoot:false, castShadow:false });
+}
+
+/* lights */
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x39404d, 0.7));
+var sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(7,13,5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
+sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 40;
+sun.shadow.bias = -0.0006;
+sun.target.position.set(0,0,-1);
+scene.add(sun.target); scene.add(sun);
+var plPos = [[-6,6.1,0],[6,6.1,0],[0,6.1,4.5]];
+for(lp=0; lp<3; lp++){
+  var pl = new THREE.PointLight(0xfff1dc, 0.65, 18, 1.5);
+  pl.position.set(plPos[lp][0], plPos[lp][1], plPos[lp][2]);
+  scene.add(pl);
+}
+
+/* ---------- button pad ---------- */
+var padPos = V3(-3.6, 0, 3.2);
+var padBase = new THREE.Mesh(new THREE.CylinderGeometry(0.98,1.05,0.05,40),
+  new THREE.MeshStandardMaterial({ color:0x2a313c, roughness:0.6, metalness:0.4 }));
+padBase.position.set(padPos.x, 0.025, padPos.z);
+padBase.receiveShadow = true;
+scene.add(padBase);
+var padMat = new THREE.MeshStandardMaterial({ color:0xff4455, emissive:0xff2233, emissiveIntensity:0.6, roughness:0.4, metalness:0.2 });
+var padDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.72,0.78,0.06,40), padMat);
+padDisc.position.set(padPos.x, 0.055, padPos.z);
+padDisc.castShadow = true; padDisc.receiveShadow = true;
+scene.add(padDisc);
+
+/* ---------- exit pad ---------- */
+var exitPos = V3(3.2, 4, -7.4);
+var exitBase = new THREE.Mesh(new THREE.CylinderGeometry(1.08,1.15,0.06,40),
+  new THREE.MeshStandardMaterial({ color:0x2a313c, roughness:0.6, metalness:0.4 }));
+exitBase.position.set(exitPos.x, 4.03, exitPos.z);
+exitBase.receiveShadow = true;
+scene.add(exitBase);
+var exitMat = new THREE.MeshStandardMaterial({ color:0xff4455, emissive:0xff2233, emissiveIntensity:0.7, roughness:0.4, metalness:0.2 });
+var exitDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.78,0.84,0.07,40), exitMat);
+exitDisc.position.set(exitPos.x, 4.07, exitPos.z);
+scene.add(exitDisc);
+var beamMat = new THREE.MeshBasicMaterial({ color:0x4dffa1, transparent:true, opacity:0.15, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide });
+var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.72,0.84,2.6,32,1,true), beamMat);
+beam.position.set(exitPos.x, 5.4, exitPos.z);
+beam.visible = false;
+scene.add(beam);
+var exitLight = new THREE.PointLight(0x4dffa1, 0, 6, 1.5);
+exitLight.position.set(exitPos.x, 5.0, exitPos.z);
+scene.add(exitLight);
+
+/* ---------- cube ---------- */
+var CUBE_HALF = 0.4;
+var cube = {
+  pos: V3(2.9, 0.4, 4.8), vel: V3(), quat: new THREE.Quaternion(), held: false, teleCooldown: 0,
+  spawn: V3(2.9, 0.4, 4.8), half: CUBE_HALF
+};
+var cubeGroup = new THREE.Group();
+var cubeBody = new THREE.Mesh(new THREE.BoxGeometry(0.8,0.8,0.8),
+  new THREE.MeshStandardMaterial({ color:0xdde3ea, roughness:0.45, metalness:0.35 }));
+cubeBody.castShadow = true; cubeBody.receiveShadow = true;
+cubeGroup.add(cubeBody);
+cubeGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.82,0.82,0.82)),
+  new THREE.LineBasicMaterial({ color:0x2b3440 })));
+var beltMat = new THREE.MeshBasicMaterial({ color:0x59d8ff });
+var belt1 = new THREE.Mesh(new THREE.BoxGeometry(0.835,0.09,0.835), beltMat);
+cubeGroup.add(belt1);
+var belt2 = new THREE.Mesh(new THREE.BoxGeometry(0.835,0.09,0.835), beltMat);
+belt2.rotation.x = PI/2;
+cubeGroup.add(belt2);
+var cubeLight = new THREE.PointLight(0x59d8ff, 0.6, 3, 1.5);
+cubeGroup.add(cubeLight);
+cubeGroup.position.copy(cube.pos);
+scene.add(cubeGroup);
+
+/* ---------- portals ---------- */
+var PORTAL_R = 0.55;
+var PORTAL_COLORS = [0x39a8ff, 0xff8a2a];
+var PORTAL_GLOW = [0x8fd4ff, 0xffc07a];
+var portals = [makePortal(0), makePortal(1)];
+
+function makePortal(idx){
+  var group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  var rt = new THREE.WebGLRenderTarget(768, 432, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
+  rt.texture.wrapS = THREE.RepeatWrapping;
+  rt.texture.repeat.x = -1;
+  rt.texture.offset.x = 1;
+  rt.texture.encoding = THREE.sRGBEncoding;
+  renderer.setRenderTarget(rt);
+  renderer.setClearColor(idx === 0 ? 0x07131f : 0x1c0d04, 1);
+  renderer.clear();
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(0x090c11, 1);
+  var viewMat = new THREE.MeshBasicMaterial({ map: rt.texture, side: THREE.FrontSide });
+  var view = new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R, 48), viewMat);
+  view.position.z = 0.004;
+  group.add(view);
+  var rim = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R, PORTAL_R*1.14, 56, 1),
+    new THREE.MeshBasicMaterial({ color: PORTAL_COLORS[idx], side: THREE.DoubleSide }));
+  rim.position.z = 0.008;
+  group.add(rim);
+  var haloMat = new THREE.MeshBasicMaterial({ color: PORTAL_GLOW[idx], transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false });
+  var halo = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R*1.02, PORTAL_R*1.38, 56, 1), haloMat);
+  halo.position.z = 0.006;
+  group.add(halo);
+  var light = new THREE.PointLight(PORTAL_COLORS[idx], 0, 5, 1.5);
+  light.position.z = 0.55;
+  group.add(light);
+  return {
+    idx: idx, active: false, group: group, rt: rt, view: view, rim: rim, halo: halo, light: light,
+    pos: V3(), normal: V3(), up: V3(), right: V3(), mat: new THREE.Matrix4(), inv: new THREE.Matrix4()
+  };
+}
+
+function frameFor(normal, point){
+  var n = normal.clone().normalize();
+  var refUp = Math.abs(n.y) > 0.5 ? V3(0,0,-1) : V3(0,1,0);
+  var up = refUp.clone().sub(n.clone().multiplyScalar(refUp.dot(n))).normalize();
+  var right = new THREE.Vector3().crossVectors(up, n).normalize();
+  var mat = new THREE.Matrix4().makeBasis(right, up, n);
+  mat.setPosition(point);
+  var inv = mat.clone().invert();
+  return { normal:n, up:up, right:right, mat:mat, inv:inv, pos:point.clone() };
+}
+
+var raycaster = new THREE.Raycaster();
+raycaster.far = 60;
+function shootPortal(idx){
+  if(!lockedNow || won) return;
+  var dir = V3();
+  camera.getWorldDirection(dir);
+  raycaster.set(camera.position, dir);
+  var hits = raycaster.intersectObjects(shootables, false);
+  if(!hits.length){ flash('No surface in range'); return; }
+  var hit = hits[0];
+  var obj = hit.object;
+  if(!obj.userData.portalable){ flash('Cannot place portal there'); return; }
+  var wn = hit.face.normal.clone().transformDirection(obj.matrixWorld);
+  var ax = Math.abs(wn.x), ay = Math.abs(wn.y), az = Math.abs(wn.z);
+  var normal;
+  if(ax >= ay && ax >= az) normal = V3(Math.sign(wn.x),0,0);
+  else if(ay >= az) normal = V3(0,Math.sign(wn.y),0);
+  else normal = V3(0,0,Math.sign(wn.z));
+  if(dir.dot(normal) > -0.0001){ flash('Bad angle'); return; }
+  var reg = obj.userData.region;
+  if(!reg){ flash('Cannot place portal there'); return; }
+  var margin = PORTAL_R + 0.06;
+  var p = hit.point.clone();
+  var ok = true;
+  for(var a=0; a<3; a++){
+    if(Math.abs(normal.getComponent(a)) > 0.5) continue;
+    var lo = reg.min.getComponent(a) + margin;
+    var hi = reg.max.getComponent(a) - margin;
+    if(hi < lo){ ok = false; break; }
+    p.setComponent(a, clamp(p.getComponent(a), lo, hi));
+  }
+  if(!ok){ flash('Surface too small for portal'); return; }
+  var other = portals[1-idx];
+  if(other.active && Math.abs(other.normal.dot(normal)) > 0.9 &&
+     Math.abs(other.pos.clone().sub(p).dot(normal)) < 0.15 &&
+     other.pos.distanceTo(p) < PORTAL_R*2 + 0.12){
+    flash('Portal blocked'); return;
+  }
+  var port = portals[idx];
+  var frame = frameFor(normal, p.clone().addScaledVector(normal, 0.012));
+  port.pos.copy(frame.pos);
+  port.normal.copy(frame.normal);
+  port.up.copy(frame.up);
+  port.right.copy(frame.right);
+  port.mat.copy(frame.mat);
+  port.inv.copy(frame.inv);
+  port.active = true;
+  port.group.visible = true;
+  port.group.position.copy(port.pos);
+  port.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(port.right, port.up, port.normal));
+  port.light.intensity = 1.0;
+  flash(idx === 0 ? 'Blue portal placed' : 'Orange portal placed');
+}
+
+/* ---------- player ---------- */
+var PLAYER_HALF = 0.3, PLAYER_H = 1.72, EYE = 1.58, GRAV = 19;
+var player = {
+  pos: V3(0,0,7.4), vel: V3(), grounded:false, yaw:0, pitch:0, teleCooldown:0, spawn: V3(0,0,7.4)
+};
+var keys = {};
+var lockedNow = false, won = false, started = false;
+var elapsed = 0, startTime = performance.now();
+var pressed = false;
+var flashUntil = 0;
+
+var overlay = $('overlay'), startBtn = $('startBtn'), subText = $('subText'), winInfo = $('winInfo');
+var flashEl = $('flash'), timerEl = $('timer'), lockEl = $('lock'), crossEl = $('crosshair');
+
+function fmtTime(s){
+  var m = Math.floor(s/60), r = s - m*60;
+  var whole = Math.floor(r), tenth = Math.floor((r - whole)*10);
+  return (m<10?'0':'')+m+':'+(whole<10?'0':'')+whole+'.'+tenth;
+}
+function flash(msg){
+  flashEl.textContent = msg;
+  flashEl.style.opacity = '1';
+  flashUntil = performance.now() + 1600;
+}
+function updateTimer(s){ timerEl.textContent = fmtTime(s); }
+
+function updatePadVisuals(){
+  padMat.color.setHex(pressed ? 0x39ff9a : 0xff4455);
+  padMat.emissive.setHex(pressed ? 0x1cff7a : 0xff2233);
+  padMat.emissiveIntensity = pressed ? 1.1 : 0.6;
+  padDisc.position.y = pressed ? 0.035 : 0.055;
+  exitMat.color.setHex(pressed ? 0x39ff9a : 0xff4455);
+  exitMat.emissive.setHex(pressed ? 0x1cff7a : 0xff2233);
+  exitMat.emissiveIntensity = pressed ? 1.2 : 0.7;
+  beam.visible = pressed;
+  exitLight.intensity = pressed ? 1.4 : 0;
+  lockEl.textContent = pressed ? 'EXIT UNLOCKED' : 'EXIT LOCKED';
+  lockEl.classList.toggle('on', pressed);
+}
+
+function resetState(){
+  player.pos.copy(player.spawn);
+  player.vel.set(0,0,0);
+  player.yaw = 0; player.pitch = 0;
+  player.grounded = false; player.teleCooldown = 0;
+  cube.held = false;
+  cube.pos.copy(cube.spawn);
+  cube.vel.set(0,0,0);
+  cube.quat.identity();
+  cube.teleCooldown = 0;
+  cubeGroup.position.copy(cube.pos);
+  cubeGroup.quaternion.copy(cube.quat);
+  for(var i=0;i<2;i++){
+    portals[i].active = false;
+    portals[i].group.visible = false;
+    portals[i].light.intensity = 0;
+  }
+  pressed = false;
+  updatePadVisuals();
+  won = false;
+  elapsed = 0;
+  startTime = performance.now();
+  updateTimer(0);
+}
+
+function requestLock(){
+  if(doc.pointerLockElement === canvas) return;
+  try {
+    var p = canvas.requestPointerLock();
+    if(p && p.catch) p.catch(function(){});
+  } catch(e){}
+}
+
+function playerOverlaps(pos){
+  var hw = PLAYER_HALF;
+  for(var i=0;i<colliders.length;i++){
+    var b = colliders[i];
+    if(pos.x-hw < b.max.x && pos.x+hw > b.min.x &&
+       pos.y < b.max.y && pos.y+PLAYER_H > b.min.y &&
+       pos.z-hw < b.max.z && pos.z+hw > b.min.z) return true;
+  }
+  return false;
+}
+
+function playerPortalCheck(){
+  if(player.teleCooldown > 0) return false;
+  for(var i=0;i<2;i++){
+    var a = portals[i], b = portals[1-i];
+    if(!a.active || !b.active) continue;
+    var probes = [
+      V3(player.pos.x, player.pos.y+0.25, player.pos.z),
+      V3(player.pos.x, player.pos.y+0.9, player.pos.z),
+      V3(player.pos.x, player.pos.y+1.45, player.pos.z)
+    ];
+    for(var k=0;k<probes.length;k++){
+      var probe = probes[k];
+      var rel = probe.clone().sub(a.pos);
+      var dn = rel.dot(a.normal);
+      if(dn < -0.05 || dn > 0.55) continue;
+      var tx = rel.dot(a.right), ty = rel.dot(a.up);
+      if(tx*tx + ty*ty > (PORTAL_R*0.82)*(PORTAL_R*0.82)) continue;
+      if(player.vel.dot(a.normal) > -1.4) continue;
+      var relFeet = player.pos.clone().sub(a.pos);
+      var fx = relFeet.dot(a.right), fy = relFeet.dot(a.up);
+      var out = b.pos.clone()
+        .addScaledVector(b.right, -fx)
+        .addScaledVector(b.up, fy)
+        .addScaledVector(b.normal, PLAYER_HALF + 0.06);
+      var tries = 0;
+      while(playerOverlaps(out) && tries < 10){ out.y += 0.25; tries++; }
+      if(playerOverlaps(out)) continue;
+      var vl = V3(player.vel.dot(a.right), player.vel.dot(a.up), player.vel.dot(a.normal));
+      player.vel.set(0,0,0)
+        .addScaledVector(b.right, -vl.x)
+        .addScaledVector(b.up, vl.y)
+        .addScaledVector(b.normal, -vl.z);
+      var R = new THREE.Matrix4().multiplyMatrices(b.mat, RY_PI).multiply(a.inv);
+      var q = new THREE.Quaternion().setFromRotationMatrix(R);
+      var qCur = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+      var fwd = V3(0,0,-1).applyQuaternion(qCur.premultiply(q));
+      player.pitch = clamp(Math.asin(clamp(fwd.y,-1,1)), -PI/2+0.02, PI/2-0.02);
+      player.yaw = Math.atan2(-fwd.x, -fwd.z);
+      player.pos.copy(out);
+      player.teleCooldown = 0.22;
+      player.grounded = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+function movePlayerAxis(axis, delta){
+  if(delta === 0) return;
+  player.pos.setComponent(axis, player.pos.getComponent(axis) + delta);
+  var hw = PLAYER_HALF, ph = PLAYER_H;
+  for(var i=0;i<colliders.length;i++){
+    var b = colliders[i];
+    if(player.pos.x-hw < b.max.x && player.pos.x+hw > b.min.x &&
+       player.pos.y < b.max.y && player.pos.y+ph > b.min.y &&
+       player.pos.z-hw < b.max.z && player.pos.z+hw > b.min.z){
+      if(axis === 0){
+        if(delta > 0) player.pos.x = b.min.x - hw; else player.pos.x = b.max.x + hw;
+        player.vel.x = 0;
+      } else if(axis === 1){
+        if(delta > 0){ player.pos.y = b.min.y - ph; }
+        else { player.pos.y = b.max.y; player.grounded = true; }
+        player.vel.y = 0;
+      } else {
+        if(delta > 0) player.pos.z = b.min.z - hw; else player.pos.z = b.max.z + hw;
+        player.vel.z = 0;
+      }
+    }
+  }
+}
+
+function physicsPlayer(dt){
+  player.teleCooldown = Math.max(0, player.teleCooldown - dt);
+  var fi = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+  var ri = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  var l = Math.hypot(fi, ri);
+  if(l > 1){ fi /= l; ri /= l; }
+  var sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+  var speed = 4.6;
+  player.vel.x = ((-sy)*fi + cy*ri) * speed;
+  player.vel.z = ((-cy)*fi + (-sy)*ri) * speed;
+  if(keys['Space'] && player.grounded){
+    player.vel.y = 6.0;
+    player.grounded = false;
+  }
+  player.vel.y -= GRAV*dt;
+  var ox = player.pos.x, oy = player.pos.y, oz = player.pos.z;
+  player.pos.set(ox + player.vel.x*dt, oy + player.vel.y*dt, oz + player.vel.z*dt);
+  if(playerPortalCheck()){
+    return;
+  }
+  player.pos.set(ox, oy, oz);
+  player.grounded = false;
+  movePlayerAxis(0, player.vel.x*dt);
+  movePlayerAxis(2, player.vel.z*dt);
+  movePlayerAxis(1, player.vel.y*dt);
+  if(player.pos.y < -8) resetPlayerOnly();
+}
+function resetPlayerOnly(){
+  player.pos.copy(player.spawn);
+  player.vel.set(0,0,0);
+  player.yaw = 0; player.pitch = 0;
+  player.grounded = false;
+  player.teleCooldown = 0.3;
+}
+
+/* ---------- cube physics / portals ---------- */
+function cubePortalCheck(){
+  if(cube.held || cube.teleCooldown > 0) return false;
+  for(var i=0;i<2;i++){
+    var a = portals[i], b = portals[1-i];
+    if(!a.active || !b.active) continue;
+    var rel = cube.pos.clone().sub(a.pos);
+    var dn = rel.dot(a.normal);
+    if(dn < -0.05 || dn > 0.5) continue;
+    var tx = rel.dot(a.right), ty = rel.dot(a.up);
+    if(tx*tx + ty*ty > (PORTAL_R*0.72)*(PORTAL_R*0.72)) continue;
+    if(cube.vel.dot(a.normal) > -1.3) continue;
+    var out = b.pos.clone()
+      .addScaledVector(b.right, -tx)
+      .addScaledVector(b.up, ty)
+      .addScaledVector(b.normal, cube.half + 0.08);
+    var vl = V3(cube.vel.dot(a.right), cube.vel.dot(a.up), cube.vel.dot(a.normal));
+    cube.vel.set(0,0,0)
+      .addScaledVector(b.right, -vl.x)
+      .addScaledVector(b.up, vl.y)
+      .addScaledVector(b.normal, -vl.z);
+    var R = new THREE.Matrix4().multiplyMatrices(b.mat, RY_PI).multiply(a.inv);
+    var q = new THREE.Quaternion().setFromRotationMatrix(R);
+    cube.quat.premultiply(q);
+    cube.pos.copy(out);
+    cube.teleCooldown = 0.25;
+    return true;
+  }
+  return false;
+}
+
+function moveCubeAxis(axis, delta){
+  if(delta === 0) return false;
+  var h = cube.half, landed = false;
+  cube.pos.setComponent(axis, cube.pos.getComponent(axis) + delta);
+  for(var i=0;i<colliders.length;i++){
+    var b = colliders[i];
+    if(cube.pos.x-h < b.max.x && cube.pos.x+h > b.min.x &&
+       cube.pos.y-h < b.max.y && cube.pos.y+h > b.min.y &&
+       cube.pos.z-h < b.max.z && cube.pos.z+h > b.min.z){
+      if(axis === 0){
+        if(delta > 0) cube.pos.x = b.min.x - h; else cube.pos.x = b.max.x + h;
+        cube.vel.x = 0;
+      } else if(axis === 1){
+        if(delta > 0){ cube.pos.y = b.min.y - h; }
+        else { cube.pos.y = b.max.y + h; landed = true; }
+        cube.vel.y = 0;
+      } else {
+        if(delta > 0) cube.pos.z = b.min.z - h; else cube.pos.z = b.max.z + h;
+        cube.vel.z = 0;
+      }
+    }
+  }
+  return landed;
+}
+
+function physicsCube(dt){
+  cube.teleCooldown = Math.max(0, cube.teleCooldown - dt);
+  if(cube.held){
+    var eye = V3(player.pos.x, player.pos.y + EYE, player.pos.z);
+    var qc = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+    var fwd = V3(0,0,-1).applyQuaternion(qc);
+    var target = eye.addScaledVector(fwd, 1.45).add(V3(0,-0.42,0));
+    cube.pos.lerp(target, 1 - Math.pow(0.0001, dt));
+    cube.vel.set(0,0,0);
+    cubeGroup.position.copy(cube.pos);
+    cubeGroup.quaternion.copy(cube.quat);
+    return;
+  }
+  cube.vel.y -= GRAV*dt;
+  var ox = cube.pos.x, oy = cube.pos.y, oz = cube.pos.z;
+  cube.pos.set(ox + cube.vel.x*dt, oy + cube.vel.y*dt, oz + cube.vel.z*dt);
+  if(!cubePortalCheck()){
+    cube.pos.set(ox, oy, oz);
+    moveCubeAxis(0, cube.vel.x*dt);
+    moveCubeAxis(2, cube.vel.z*dt);
+    var landed = moveCubeAxis(1, cube.vel.y*dt);
+    if(landed){
+      var f = Math.exp(-7*dt);
+      cube.vel.x *= f; cube.vel.z *= f;
+    }
+  }
+  if(cube.pos.y < -6){
+    cube.pos.copy(cube.spawn);
+    cube.vel.set(0,0,0);
+    cube.quat.identity();
+  }
+  cubeGroup.position.copy(cube.pos);
+  cubeGroup.quaternion.copy(cube.quat);
+}
+
+function isCubeOnPad(){
+  if(cube.held) return false;
+  var dx = cube.pos.x - padPos.x, dz = cube.pos.z - padPos.z;
+  return (dx*dx + dz*dz) < 0.85*0.85 && cube.pos.y > 0.25 && cube.pos.y < 0.75 && Math.abs(cube.vel.y) < 2.5;
+}
+
+function toggleCube(){
+  if(!lockedNow || won) return;
+  if(cube.held){
+    cube.held = false;
+    var qc = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+    cube.vel.copy(V3(0,0,-1).applyQuaternion(qc)).multiplyScalar(0.8);
+    flash('Dropped cube');
+    return;
+  }
+  var eye = V3(player.pos.x, player.pos.y + EYE, player.pos.z);
+  if(cube.pos.distanceTo(eye) < 2.5){
+    cube.held = true;
+    cube.vel.set(0,0,0);
+    flash('Picked up cube');
+  } else {
+    flash('Too far from cube');
+  }
+}
+
+function triggerWin(){
+  if(won) return;
+  won = true;
+  winInfo.textContent = 'CHAMBER COMPLETE — ' + fmtTime(elapsed) + '  //  cube on button + portal climb';
+  winInfo.classList.add('show');
+  startBtn.textContent = 'RUN IT AGAIN';
+  subText.textContent = 'Clean run. Try beating your time or finding a smarter portal line.';
+  if(doc.pointerLockElement === canvas){
+    doc.exitPointerLock();
+  } else {
+    overlay.classList.remove('hidden');
+  }
+}
+
+/* ---------- input ---------- */
+function keysReset(){ for(var k in keys) keys[k] = false; }
+
+overlay.addEventListener('click', function(e){
+  if(e.target && e.target.id === 'card') return;
+  requestLock();
+});
+
+doc.addEventListener('pointerlockchange', function(){
+  lockedNow = (doc.pointerLockElement === canvas);
+  if(lockedNow){
+    overlay.classList.add('hidden');
+    winInfo.classList.remove('show');
+    startBtn.textContent = 'ENTER TEST CHAMBER';
+    subText.textContent = 'Paused. WASD to move, SPACE to jump, LMB/RMB for portals, E to grab the cube.';
+    if(won){ resetState(); }
+    else { startTime = performance.now() - elapsed*1000; }
+  } else {
+    keysReset();
+    overlay.classList.remove('hidden');
+    if(won){
+      startBtn.textContent = 'RUN IT AGAIN';
+    } else {
+      startBtn.textContent = 'RESUME';
+      subText.textContent = 'Paused — click anywhere to jump back into the test chamber.';
+      winInfo.classList.remove('show');
+    }
+  }
+});
+
+doc.addEventListener('mousemove', function(e){
+  if(!lockedNow || won) return;
+  var sens = 0.0022;
+  player.yaw -= e.movementX * sens;
+  player.pitch -= e.movementY * sens;
+  player.pitch = clamp(player.pitch, -PI/2+0.02, PI/2-0.02);
+});
+
+doc.addEventListener('mousedown', function(e){
+  if(!lockedNow || won) return;
+  if(e.button === 0) shootPortal(0);
+  else if(e.button === 2) shootPortal(1);
+});
+doc.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+
+window.addEventListener('keydown', function(e){
+  keys[e.code] = true;
+  if(e.code === 'Space') e.preventDefault();
+  if(!lockedNow) return;
+  if(e.code === 'KeyE') toggleCube();
+  if(e.code === 'KeyR'){ resetState(); flash('Chamber reset'); }
+});
+window.addEventListener('keyup', function(e){ keys[e.code] = false; });
+window.addEventListener('blur', keysReset);
+
+/* ---------- portal views ---------- */
+var vcam = new THREE.PerspectiveCamera(78, 1, 0.03, 140);
+var clipPlane = new THREE.Plane();
+var tmpMat = new THREE.Matrix4();
+function renderPortalViews(){
+  if(!(portals[0].active && portals[1].active)) return;
+  portals[0].group.visible = false;
+  portals[1].group.visible = false;
+  for(var i=0;i<2;i++){
+    var a = portals[i], b = portals[1-i];
+    tmpMat.multiplyMatrices(b.mat, RY_PI).multiply(a.inv).multiply(camera.matrixWorld);
+    vcam.position.setFromMatrixPosition(tmpMat);
+    vcam.quaternion.setFromRotationMatrix(tmpMat);
+    vcam.fov = camera.fov;
+    vcam.aspect = camera.aspect;
+    vcam.near = 0.03;
+    vcam.far = 140;
+    vcam.updateProjectionMatrix();
+    vcam.updateMatrixWorld(true);
+    clipPlane.setFromNormalAndCoplanarPoint(b.normal, b.pos);
+    renderer.clippingPlanes = [clipPlane];
+    renderer.setRenderTarget(a.rt);
+    renderer.clear();
+    renderer.render(scene, vcam);
+    renderer.setRenderTarget(null);
+    renderer.clippingPlanes = [];
+  }
+  portals[0].group.visible = true;
+  portals[1].group.visible = true;
+}
+
+/* ---------- resize ---------- */
+window.addEventListener('resize', function(){
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  var rw = Math.min(1024, Math.max(320, Math.floor(w*0.8)));
+  var rh = Math.min(640, Math.max(180, Math.floor(h*0.8)));
+  portals[0].rt.setSize(rw, rh);
+  portals[1].rt.setSize(rw, rh);
+});
+window.dispatchEvent(new Event('resize'));
+
+/* ---------- main loop ---------- */
+var lastT = performance.now();
+function frame(){
+  requestAnimationFrame(frame);
+  var now = performance.now();
+  var dt = (now - lastT) / 1000;
+  lastT = now;
+  if(dt > 0.05) dt = 0.05;
+  if(dt < 0) dt = 0;
+  var t = now * 0.001;
+
+  if(lockedNow && !won){
+    physicsPlayer(dt);
+    physicsCube(dt);
+    var pOn = isCubeOnPad();
+    if(pOn !== pressed){ pressed = pOn; updatePadVisuals(); }
+    if(pressed && !won){
+      var dx = player.pos.x - exitPos.x, dz = player.pos.z - exitPos.z;
+      if(dx*dx + dz*dz < 0.95*0.95 && player.pos.y > 3.6){
+        elapsed = (now - startTime) / 1000;
+        triggerWin();
+      }
+    }
+    elapsed = (now - startTime) / 1000;
+    updateTimer(elapsed);
+  }
+
+  camera.position.set(player.pos.x, player.pos.y + EYE, player.pos.z);
+  camera.quaternion.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+  camera.updateMatrixWorld();
+
+  for(var i=0;i<2;i++){
+    var p = portals[i];
+    if(p.active){
+      var s = 1 + 0.035 * Math.sin(t*4 + i*2.1);
+      p.halo.scale.set(s, s, 1);
+      p.halo.material.opacity = 0.28 + 0.1 * Math.sin(t*3.3 + i);
+    }
+  }
+  if(pressed){
+    beamMat.opacity = 0.13 + 0.05 * Math.sin(t*3.0);
+    cubeLight.intensity = 0.5 + 0.15 * Math.sin(t*5.0);
+  } else {
+    cubeLight.intensity = 0.5;
+  }
+  if(flashUntil && now > flashUntil){
+    flashEl.style.opacity = '0';
+    flashUntil = 0;
+  }
+
+  renderPortalViews();
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+}
+
+resetState();
+updatePadVisuals();
+updateTimer(0);
+requestAnimationFrame(frame);
+})();
+//]]></script>
+<!--/GAME-->
+</body>
+</html>
