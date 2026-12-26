@@ -1,0 +1,204 @@
+<style>/*<![CDATA[*/
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;width:100%;background:#07090d;overflow:hidden;font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;color:#e8eef7;-webkit-user-select:none;user-select:none}
+#game{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;outline:none}
+#crosshair{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;opacity:.9;transition:opacity .15s}
+#crosshair::before{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 8px rgba(140,205,255,.65)}
+#crosshair::after{content:"";position:absolute;left:1px;top:1px;right:1px;bottom:1px;border-radius:50%;border:1.5px solid rgba(160,205,255,.0);border-top-color:rgba(160,205,255,.32);border-bottom-color:rgba(160,205,255,.32);transition:border-color .12s,transform .12s;transform:rotate(45deg) scale(.82)}
+#crosshair.aim::after{border-color:rgba(110,205,255,.95);transform:rotate(45deg) scale(1)}
+#crosshair.cube::before{background:#6fe3ff;box-shadow:0 0 10px rgba(90,220,255,.95)}
+#crosshair.blocked::after{border-color:rgba(255,110,120,.75)}
+#hud{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;transition:opacity .2s}
+body.overlayOpen #hud{opacity:0}
+body.overlayOpen #crosshair{opacity:0}
+#hudTop{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:center;gap:8px;align-items:center;font-size:11px;letter-spacing:.16em;flex-wrap:wrap;padding:0 14px}
+.pill{background:rgba(9,13,19,.62);border:1px solid rgba(140,180,230,.2);padding:6px 11px;border-radius:999px;backdrop-filter:blur(5px);font-variant-numeric:tabular-nums}
+#timer{color:#fff}
+#fps{color:#9fe0ff}
+#exitState{color:#ff7c87;border-color:rgba(255,110,125,.3);transition:color .25s,border-color .25s}
+#exitState.on{color:#55ffa8;border-color:rgba(85,255,168,.45);text-shadow:0 0 12px rgba(85,255,168,.5)}
+#buttonsState{color:#ffb4bb}
+#buttonsState.on{color:#55ffa8}
+#buttonsState.hidden{display:none}
+#levelTag{position:absolute;top:14px;left:14px;display:flex;flex-direction:column;gap:3px;max-width:34vw;background:linear-gradient(180deg,rgba(7,11,17,.66),rgba(7,11,17,.46));border:1px solid rgba(140,180,230,.14);border-radius:10px;padding:8px 11px 9px;backdrop-filter:blur(5px)}
+#levelNum{font-size:12px;letter-spacing:.24em;color:#8fd4ff;font-weight:700}
+#levelName{font-size:18px;letter-spacing:.1em;color:#fff;font-weight:800;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+#objLine{margin-top:7px;font-size:10.5px;letter-spacing:.06em;color:#c3d0df;line-height:1.45;max-width:330px;display:flex;gap:8px;align-items:flex-start}
+.tag{flex:0 0 auto;font-size:8.5px;letter-spacing:.18em;color:#0a1017;background:#8fd4ff;border-radius:4px;padding:2px 5px;font-weight:700;margin-top:1px}
+#hintPanel{margin-top:6px;font-size:10.5px;letter-spacing:.04em;color:#aebdd0;line-height:1.5;max-width:340px;background:rgba(8,12,18,.55);border:1px solid rgba(140,180,230,.14);border-left:2px solid rgba(143,212,255,.6);border-radius:6px;padding:7px 9px;display:flex;gap:8px;align-items:flex-start;transition:opacity .5s}
+#hintPanel .tag{background:#ffcf7a}
+#hintPanel.dim{opacity:.45}
+#hudBottom{position:absolute;bottom:13px;left:0;right:0;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;font-size:10px;letter-spacing:.07em;color:#93a5ba;padding:0 10px}
+#hudBottom span{background:rgba(9,13,19,.55);border:1px solid rgba(140,180,230,.13);padding:4px 8px;border-radius:6px}
+#hudBottom b{color:#e2ecf7}
+#helpMore{position:absolute;left:18px;bottom:52px;max-width:350px;font-size:10.5px;line-height:1.65;color:#c3d0df;background:rgba(8,12,18,.78);border:1px solid rgba(140,180,230,.2);border-radius:10px;padding:11px 13px;display:none}
+#helpMore.show{display:block}
+#helpMore b{color:#8fd4ff}
+#flash{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font-size:11.5px;letter-spacing:.12em;color:#eaf3ff;background:rgba(8,12,18,.8);border:1px solid rgba(140,180,230,.22);padding:7px 14px;border-radius:8px;opacity:0;transition:opacity .22s;pointer-events:none;white-space:nowrap;z-index:5}
+#overlay{position:fixed;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 38%,rgba(12,20,34,.62),rgba(3,5,9,.9));backdrop-filter:blur(2.5px);padding:16px;z-index:10;overflow:auto;align-items:flex-start}
+#overlay.hidden{display:none}
+#card{max-width:720px;width:100%;margin:auto 0;background:linear-gradient(180deg,rgba(16,22,33,.95),rgba(9,13,20,.96));border:1px solid rgba(120,170,230,.24);border-radius:18px;padding:22px 26px;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);margin:auto}
+#card h1{margin:0 0 6px;font-size:24px;letter-spacing:.14em;font-weight:800;color:#f2f7fd;text-align:center}
+#card h1 span{color:#3fa9ff}
+#card h1 em{font-style:normal;color:#ff8a2a;font-size:12px;letter-spacing:.2em;vertical-align:super;margin-left:4px}
+#card .sub{color:#97a8bc;font-size:11.5px;line-height:1.65;margin:0 0 14px;text-align:center}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.panel{background:rgba(6,10,16,.55);border:1px solid rgba(120,170,230,.14);border-radius:12px;padding:11px 13px}
+.panel h2,.gridTitle{margin:0 0 8px;font-size:9.5px;letter-spacing:.22em;color:#8fd4ff;font-weight:700}
+.gridTitle{margin:4px 0 7px}
+#controls{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:10.5px;color:#aebdd0}
+#controls b{color:#f0f5fb;display:inline-block;min-width:46px}
+#basics{margin:0;padding:0 0 0 15px;font-size:10.5px;line-height:1.55;color:#aebdd0}
+#basics li{margin-bottom:3px}
+#basics b{color:#f0f5fb}
+#levelGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:14px}
+.lvl{position:relative;text-align:left;font:inherit;background:rgba(12,18,27,.85);border:1px solid rgba(120,170,230,.2);border-radius:10px;padding:8px 9px 7px;color:#dbe7f5;cursor:pointer;transition:border-color .15s,background .15s,transform .1s;min-height:52px}
+.lvl:hover{border-color:rgba(120,200,255,.6);background:rgba(20,30,44,.92)}
+.lvl:active{transform:scale(.98)}
+.lvl .n{font-size:9px;letter-spacing:.18em;color:#8fd4ff;font-weight:700}
+.lvl .t{display:block;font-size:10px;letter-spacing:.04em;margin-top:3px;color:#eef4fb;line-height:1.25}
+.lvl .b{display:block;font-size:8.5px;letter-spacing:.08em;margin-top:4px;color:#55ffa8;min-height:11px}
+.lvl.cur{border-color:rgba(63,169,255,.85);box-shadow:0 0 0 1px rgba(63,169,255,.35),0 0 18px rgba(63,169,255,.18)}
+.lvl.locked{opacity:.38;cursor:not-allowed;background:rgba(8,11,16,.7)}
+.lvl.locked:hover{border-color:rgba(120,170,230,.2);background:rgba(8,11,16,.7)}
+.lvl .lock{position:absolute;right:8px;top:7px;font-size:9px;color:#7d8ea3;letter-spacing:.08em}
+.actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+button{font:inherit}
+.act{font-size:11px;letter-spacing:.18em;padding:11px 22px;border-radius:10px;border:1px solid rgba(90,170,255,.5);background:linear-gradient(180deg,#2f8fe8,#1d6dc0);color:#fff;cursor:pointer;box-shadow:0 10px 28px rgba(30,120,220,.32);font-weight:700}
+.act:hover{filter:brightness(1.12)}
+.act:active{transform:translateY(1px)}
+.act.ghost{background:rgba(12,18,27,.8);border-color:rgba(140,180,230,.28);color:#c3d0df;box-shadow:none;font-weight:500}
+.act.ghost:hover{border-color:rgba(140,200,255,.6);color:#fff}
+.act:disabled{opacity:.35;cursor:not-allowed;filter:none}
+#winView h1{letter-spacing:.16em}
+#winView h1 span{color:#55ffa8}
+#winStats{display:flex;justify-content:center;gap:10px;margin:8px 0 18px;flex-wrap:wrap}
+.statBox{background:rgba(6,10,16,.6);border:1px solid rgba(120,170,230,.16);border-radius:10px;padding:9px 16px;min-width:118px}
+.statBox .k{font-size:8.5px;letter-spacing:.2em;color:#8fd4ff}
+.statBox .v{font-size:20px;font-weight:800;color:#fff;margin-top:3px;font-variant-numeric:tabular-nums}
+.statBox.good .v{color:#55ffa8}
+.hintBox{margin:0 auto 14px;max-width:560px;font-size:11px;line-height:1.6;color:#c3d0df;background:rgba(6,10,16,.55);border:1px solid rgba(120,170,230,.14);border-left:2px solid #ffcf7a;border-radius:8px;padding:9px 12px;text-align:left}
+.hintBox b{color:#ffcf7a;letter-spacing:.16em;font-size:9px}
+.hidden{display:none}
+#toast{position:fixed;left:50%;top:54px;transform:translateX(-50%);font-size:10.5px;letter-spacing:.14em;color:#ffd9a0;background:rgba(30,18,6,.85);border:1px solid rgba(255,180,90,.35);padding:6px 12px;border-radius:8px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+@media (max-width:640px){
+  .cols{grid-template-columns:1fr}
+  #levelGrid{grid-template-columns:repeat(2,1fr)}
+  #card{padding:16px}
+  #levelTag{max-width:46vw}
+  #hudBottom span:nth-child(n+4){display:none}
+  #fps{display:none}
+}
+.miniControls{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:10.5px;color:#aebdd0}
+.miniControls b{color:#f0f5fb;display:inline-block;min-width:46px}
+.miniBasics{margin:0;padding:0 0 0 15px;font-size:10.5px;line-height:1.55;color:#aebdd0}
+.miniBasics li{margin-bottom:3px}
+.miniBasics b{color:#f0f5fb}
+/*]]>*/</style>
+<div id="app">
+  <canvas id="game"></canvas>
+  <div id="crosshair"></div>
+  <div id="hud">
+    <div id="hudTop">
+      <span class="pill" id="timer">00:00.0</span>
+      <span class="pill" id="exitState">EXIT LOCKED</span>
+      <span class="pill hidden" id="buttonsState">BUTTONS 0/1</span>
+      <span class="pill" id="fps">-- FPS</span>
+    </div>
+    <div id="levelTag">
+      <span id="levelNum">CHAMBER 01</span>
+      <span id="levelName">DOORWAY</span>
+      <div id="objLine"><span class="tag">GOAL</span><span id="objective"></span></div>
+      <div id="hintPanel"><span class="tag">HINT</span><span id="hintText"></span></div>
+    </div>
+    <div id="hudBottom">
+      <span><b>LMB</b> blue portal</span>
+      <span><b>RMB</b> orange portal</span>
+      <span><b>E</b> grab / drop cube</span>
+      <span><b>R</b> restart</span>
+      <span><b>H</b> help</span>
+      <span><b>ESC</b> pause</span>
+    </div>
+    <div id="helpMore">
+      <b>WASD</b> move &#160; <b>SPACE</b> jump &#160; <b>MOUSE</b> look<br/>
+      <b>LMB</b> fire blue portal &#160; <b>RMB</b> fire orange portal<br/>
+      <b>E</b> pick up / drop the cube &#160; <b>R</b> restart chamber<br/>
+      Portals stick to white panels. Walk into one to exit the other. Falling into a floor portal keeps your speed. Cubes hold red buttons down; every red button unlocks the exit pad. Green goo kills you.
+    </div>
+  </div>
+  <div id="flash"></div>
+  <div id="overlay">
+    <div id="card">
+      <div id="menuView">
+        <h1>PORTAL<span>//</span>WEB <em>v3</em></h1>
+        <p class="sub">Ten test chambers. Two linked portals. One very heavy cube. Momentum is your friend.</p>
+        <div class="cols">
+          <div class="panel">
+            <h2>CONTROLS</h2>
+            <div id="controls">
+              <div><b>WASD</b> move</div>
+              <div><b>MOUSE</b> look</div>
+              <div><b>SPACE</b> jump</div>
+              <div><b>LMB</b> blue portal</div>
+              <div><b>RMB</b> orange portal</div>
+              <div><b>E</b> grab / drop cube</div>
+              <div><b>R</b> restart chamber</div>
+              <div><b>H</b> help panel</div>
+              <div><b>ESC</b> pause / free mouse</div>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>PORTAL BASICS</h2>
+            <ul id="basics">
+              <li><b>LMB</b> fires blue, <b>RMB</b> fires orange. One portal of each colour, always linked.</li>
+              <li>Portals only stick to <b>white panels</b>.</li>
+              <li>Walk into one portal to come out of the other.</li>
+              <li><b>Momentum is kept</b>: fall into a floor portal to fly out of a wall portal at speed.</li>
+              <li><b>Cubes</b> (E to grab) hold <b>red buttons</b> down. Press every button to unlock the green <b>EXIT</b> pad.</li>
+              <li>Green goo kills you. Stuck? Press <b>R</b>.</li>
+            </ul>
+          </div>
+        </div>
+        <h2 class="gridTitle">SELECT A CHAMBER</h2>
+        <div id="levelGrid"></div>
+        <div class="actions">
+          <button id="primaryBtn" class="act">ENTER CHAMBER 01</button>
+          <button id="menuResetBtn" class="act ghost">RESET PROGRESS</button>
+        </div>
+      </div>
+      <div id="pauseView" class="hidden">
+        <h1>PAUSED</h1>
+        <p class="sub" id="pauseSub">Mouse released. Take a breath.</p>
+        <div id="pauseHint" class="hintBox"></div>
+        <div class="cols">
+          <div class="panel">
+            <h2>CONTROLS</h2>
+            <div id="controlsPause" class="miniControls"></div>
+          </div>
+          <div class="panel">
+            <h2>REMEMBER</h2>
+            <ul id="basicsPause" class="miniBasics"></ul>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="resumeBtn" class="act">RESUME</button>
+          <button id="restartBtn" class="act ghost">RESTART CHAMBER</button>
+          <button id="pauseMenuBtn" class="act ghost">CHAMBERS</button>
+        </div>
+      </div>
+      <div id="winView" class="hidden">
+        <h1>CHAMBER <span>COMPLETE</span></h1>
+        <p class="sub" id="winSub"></p>
+        <div id="winStats"></div>
+        <div class="actions">
+          <button id="nextBtn" class="act">NEXT CHAMBER</button>
+          <button id="replayBtn" class="act ghost">REPLAY</button>
+          <button id="winMenuBtn" class="act ghost">CHAMBERS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
