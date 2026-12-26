@@ -7,7 +7,7 @@ root = pathlib.Path(__file__).parent
 src = root / "src"
 
 HTML_PARTS = ["00_head.html", "10_style.html", "99_tail.html"]
-JS_PARTS = ["20_core.js", "30_levels.js", "40_world.js", "50_physics.js", "60_ui.js", "70_loop.js"]
+JS_PARTS = ["20_core.js", "30_levels.js", "40_world.js", "45_audio.js", "50_physics.js", "60_ui.js", "70_loop.js"]
 
 out = []
 for name in HTML_PARTS[:2]:
@@ -42,7 +42,7 @@ svg = (
     '    <html xmlns="http://www.w3.org/1999/xhtml">\n'
     '      <head>\n'
     '        <meta charset="utf-8"/>\n'
-    '        <title>portal // web proto v3</title>\n'
+    '        <title>portal // web proto v4</title>\n'
     '      </head>\n'
     '      <body style="margin:0;background:#07090d;overflow:hidden">\n'
     + game + '\n'

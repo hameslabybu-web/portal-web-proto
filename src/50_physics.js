@@ -3,13 +3,14 @@
    ===================================================================== */
 var raycaster = new THREE.Raycaster();
 raycaster.far = 80;
+var stepFlip = false;
 
 function camDir(){
   var cp = Math.cos(player.pitch);
   return V3(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
 }
 function camEye(){
-  return V3(player.pos.x, player.pos.y + EYE, player.pos.z);
+  return V3(player.pos.x, player.pos.y + (player.eyeH || EYE), player.pos.z);
 }
 function aimInfo(){
   var o = camEye(), d = camDir();
@@ -87,7 +88,7 @@ function portalSpotBlocked(fr){
 }
 function portalOverlapsOther(fr, idx){
   var o = portals[1 - idx];
-  if(!o.active) return false;
+  if(!o.active || o.closing) return false;
   if(o.normal.dot(fr.normal) < 0.99) return false;
   var d = fr.pos.clone().sub(o.pos);
   var dn = d.dot(fr.normal);
@@ -98,7 +99,10 @@ function portalOverlapsOther(fr, idx){
 
 function setPortal(idx, fr){
   var p = portals[idx];
+  var wasOpen = p.active && !p.closing;
   p.active = true;
+  p.closing = false;
+  p.open = wasOpen ? Math.max(p.open, 0.55) : 0.1;
   p.pos.copy(fr.pos);
   p.normal.copy(fr.normal);
   p.up.copy(fr.up);
@@ -108,7 +112,8 @@ function setPortal(idx, fr){
   p.group.position.copy(fr.pos);
   p.group.quaternion.setFromRotationMatrix(fr.mat);
   p.group.visible = true;
-  updatePortalLight(p);
+  p.light.visible = true;
+  p.enc = 0;
   shadowDirty = true;
 }
 
@@ -135,13 +140,23 @@ function shootPortal(idx){
     else { setPortal(idx, fit.fr); ok = true; }
   }
   beamFx(muzzle, endPt, idx);
-  if(!ok && msg) flash(msg, 1.7);
+  sfx(idx === 0 ? 'shoot0' : 'shoot1');
+  if(ok){
+    runStats.portals++;
+    sfx(idx === 0 ? 'open0' : 'open1');
+    unlockAch('first_portal');
+  } else {
+    sfx('shootFail');
+    if(msg) flash(msg, 1.7);
+  }
   return ok;
 }
 
 /* ---------- collision helpers ---------- */
-function playerOverlapsPos(x, y, z){
-  var x0 = x - PLAYER_HALF, x1 = x + PLAYER_HALF, y0 = y, y1 = y + PLAYER_H, z0 = z - PLAYER_HALF, z1 = z + PLAYER_HALF;
+function playerHeight(){ return player.crouch ? PLAYER_CROUCH_H : PLAYER_H; }
+function playerOverlapsPos(x, y, z, h){
+  h = h || playerHeight();
+  var x0 = x - PLAYER_HALF, x1 = x + PLAYER_HALF, y0 = y, y1 = y + h, z0 = z - PLAYER_HALF, z1 = z + PLAYER_HALF;
   for(var i = 0; i < colliders.length; i++){
     var b = colliders[i];
     if(x1 > b.min.x + 0.001 && x0 < b.max.x - 0.001 && y1 > b.min.y + 0.001 && y0 < b.max.y - 0.001 && z1 > b.min.z + 0.001 && z0 < b.max.z - 0.001) return true;
@@ -173,6 +188,7 @@ function teleportPlayer(a, b, u, v){
   var vu = vx * a.up.x + vy * a.up.y + vz * a.up.z;
   var vn = vx * a.normal.x + vy * a.normal.y + vz * a.normal.z;
   p.vel.set(0, 0, 0).addScaledVector(b.right, -vr).addScaledVector(b.up, vu).addScaledVector(b.normal, -vn);
+  var speed = p.vel.length();
   var M = b.mat.clone().multiply(RY_PI).multiply(a.inv);
   var fwd = camDir().transformDirection(M).normalize();
   p.yaw = Math.atan2(-fwd.x, -fwd.z);
@@ -182,6 +198,17 @@ function teleportPlayer(a, b, u, v){
   p.blockPortal = b.idx;
   p.teleCooldown = 0.22;
   fx.swayX *= 0.4; fx.swayY *= 0.4;
+  fx.fovPunch = Math.min(15, 8.5 + Math.min(5, speed * 0.28));
+  tpFlashV = 0.9;
+  if(el.tpFlash){
+    el.tpFlash.classList.toggle('orange', b.idx === 1);
+    el.tpFlash.style.opacity = '0.9';
+  }
+  runStats.teleports++;
+  if(speed > runStats.fling) runStats.fling = speed;
+  sfx('teleport');
+  unlockAch('first_teleport');
+  if(speed >= 14) unlockAch('long_fling');
   return true;
 }
 function playerPortalCheck(nx, ny, nz){
@@ -189,7 +216,7 @@ function playerPortalCheck(nx, ny, nz){
   for(var side = 0; side < 2; side++){
     if(side === p.blockPortal) continue;
     var a = portals[side], b = portals[1 - side];
-    if(!a.active || !b.active) continue;
+    if(!portalReady(a) || !portalReady(b)) continue;
     var n = a.normal;
     var rx = nx - a.pos.x, ry = ny - a.pos.y, rz = nz - a.pos.z;
     var vn = p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z;
@@ -208,7 +235,7 @@ function playerPortalCheck(nx, ny, nz){
       }
     } else {
       /* wall / ceiling portal: anchor on the player's vertical axis at the portal's height */
-      var ay = clamp(a.pos.y, ny + 0.2, ny + PLAYER_H - 0.2);
+      var ay = clamp(a.pos.y, ny + 0.2, ny + playerHeight() - 0.2);
       var ry2 = ay - a.pos.y;
       var dm = rx * n.x + ry2 * n.y + rz * n.z;
       if(dm > -0.9 && dm < 0.36 && vn < -0.8){
@@ -232,38 +259,73 @@ function respawnPlayer(msg){
   p.grounded = true;
   p.teleCooldown = 0.3;
   p.blockPortal = -1;
+  p.crouch = false;
+  p.eyeH = EYE;
   fx.swayX = 0; fx.swayY = 0;
+  runStats.deaths++;
+  sfx('respawn');
   flash(msg || 'THE GOO IS NOT A PORTAL SURFACE', 1.8);
   shadowDirty = true;
+}
+
+/* ---------- crouch toggle ---------- */
+function toggleCrouch(){
+  if(mode !== 'playing') return;
+  var p = player;
+  if(!p.crouch){
+    p.crouch = true;
+    sfx('crouch');
+  } else {
+    if(playerOverlapsPos(p.pos.x, p.pos.y, p.pos.z, PLAYER_H)){
+      flash('NOT ENOUGH HEADROOM', 1.2);
+      return;
+    }
+    p.crouch = false;
+    sfx('stand');
+  }
 }
 
 /* ---------- player step ---------- */
 function updatePlayer(dt){
   var p = player;
   if(p.teleCooldown > 0) p.teleCooldown = Math.max(0, p.teleCooldown - dt);
+  if(p.eyeH === undefined) p.eyeH = EYE;
+  var targetEye = p.crouch ? EYE_CROUCH : EYE;
+  if(Math.abs(p.eyeH - targetEye) > 0.002) p.eyeH += (targetEye - p.eyeH) * Math.min(1, dt * 12);
   if(p.grounded && p.blockPortal >= 0){
     var bp = portals[p.blockPortal];
-    var ex = p.pos.x - bp.pos.x, ey = p.pos.y - bp.pos.y, ez = p.pos.z - bp.pos.z;
-    var dd = ex * bp.normal.x + ey * bp.normal.y + ez * bp.normal.z;
-    var tx = ex - dd * bp.normal.x, ty = ey - dd * bp.normal.y, tz = ez - dd * bp.normal.z;
-    if(Math.sqrt(tx * tx + ty * ty + tz * tz) > 0.75) p.blockPortal = -1;
+    if(!bp.active){ p.blockPortal = -1; }
+    else {
+      var ex = p.pos.x - bp.pos.x, ey = p.pos.y - bp.pos.y, ez = p.pos.z - bp.pos.z;
+      var dd = ex * bp.normal.x + ey * bp.normal.y + ez * bp.normal.z;
+      var tx0 = ex - dd * bp.normal.x, ty0 = ey - dd * bp.normal.y, tz0 = ez - dd * bp.normal.z;
+      if(Math.sqrt(tx0 * tx0 + ty0 * ty0 + tz0 * tz0) > 0.75) p.blockPortal = -1;
+    }
   }
+  var maxRun = p.crouch ? RUN_CROUCH : RUN;
   var ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
   var iz = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+  if(touchMove.x || touchMove.y){ ix += touchMove.x; iz += touchMove.y; }
   var il = Math.sqrt(ix * ix + iz * iz);
-  if(il > 0){ ix /= il; iz /= il; }
+  if(il > 1){ ix /= il; iz /= il; il = 1; }
   var sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
   var wx = ix * cosY + iz * sinY, wz = -ix * sinY + iz * cosY;
+  var wasGrounded = p.grounded, prevVy = p.vel.y;
   if(p.grounded){
-    p.vel.x = wx * RUN;
-    p.vel.z = wz * RUN;
+    p.vel.x = wx * maxRun;
+    p.vel.z = wz * maxRun;
     if(keys.space){
-      p.vel.y = JUMP;
-      p.grounded = false;
+      if(p.crouch){
+        if(!playerOverlapsPos(p.pos.x, p.pos.y, p.pos.z, PLAYER_H)){ p.crouch = false; sfx('stand'); }
+      } else {
+        p.vel.y = JUMP;
+        p.grounded = false;
+        sfx('jump');
+      }
     }
-  } else if(il > 0){
+  } else if(il > 0.01){
     var cur = p.vel.x * wx + p.vel.z * wz;
-    var add = RUN - cur;
+    var add = RUN * il - cur;
     if(add > 0){
       var acc = Math.min(AIR_ACCEL * RUN * dt, add);
       p.vel.x += wx * acc;
@@ -299,6 +361,20 @@ function updatePlayer(dt){
       p.grounded = false;
     }
   }
+  if(p.grounded && !wasGrounded && prevVy < -4.5) sfx('land');
+  if(p.grounded){
+    var spd2 = Math.sqrt(p.vel.x * p.vel.x + p.vel.z * p.vel.z);
+    if(spd2 > 0.5){
+      fx.stepDist += spd2 * dt;
+      runStats.distance += spd2 * dt;
+      runStats.steps = Math.floor(runStats.distance / 0.78);
+      if(fx.stepDist > 1.55){
+        fx.stepDist = 0;
+        stepFlip = !stepFlip;
+        sfx(stepFlip ? 'step' : 'step2');
+      }
+    }
+  }
   if(p.pos.y < KILL_Y){ respawnPlayer(); return; }
   var R = curLevel.room;
   if(p.pos.x < R.x0 - 2 || p.pos.x > R.x1 + 2 || p.pos.z < R.z0 - 2 || p.pos.z > R.z1 + 2 || p.pos.y > R.h + 2) respawnPlayer('OUT OF BOUNDS');
@@ -309,7 +385,7 @@ function cubePortalCheck(c, nx, ny, nz){
   for(var side = 0; side < 2; side++){
     if(side === c.lastPortal) continue;
     var a = portals[side], b = portals[1 - side];
-    if(!a.active || !b.active) continue;
+    if(!portalReady(a) || !portalReady(b)) continue;
     var n = a.normal;
     var rx = nx - a.pos.x, ry = ny - a.pos.y, rz = nz - a.pos.z;
     var d = rx * n.x + ry * n.y + rz * n.z;
@@ -334,6 +410,7 @@ function cubePortalCheck(c, nx, ny, nz){
     c.vel.set(0, 0, 0).addScaledVector(b.right, -vr).addScaledVector(b.up, vu).addScaledVector(b.normal, -vn);
     c.group.position.copy(out);
     c.lastPortal = b.idx;
+    sfx('teleport');
     shadowDirty = true;
     return true;
   }
@@ -411,6 +488,7 @@ function grabOrDrop(){
     c.vel.set(d.x * 0.9, -3.4 + d.y * 0.9, d.z * 0.9);
     c.lastPortal = -1;
     c.onGround = false;
+    sfx('drop');
     shadowDirty = true;
     return;
   }
@@ -429,6 +507,7 @@ function grabOrDrop(){
     best.onGround = false;
     best.inGoo = false;
     best.lastPortal = -1;
+    sfx('grab');
     shadowDirty = true;
   } else {
     flash('NO CUBE IN REACH', 1.2);
@@ -444,7 +523,7 @@ function updateCubes(dt){
     if(c.held || c.vel.lengthSq() > 0.0004 || c.group.position.x !== px || c.group.position.y !== py || c.group.position.z !== pz) moved = true;
   }
   if(moved) shadowDirty = true;
-  refreshButtons();
+  refreshSwitches();
 }
 
 function nearCube(){
@@ -455,4 +534,52 @@ function nearCube(){
     if(dx * dx + dy * dy + dz * dz < 2.7 * 2.7) return true;
   }
   return false;
+}
+
+/* ---------- emancipation grids ---------- */
+function updateFizzlers(dt){
+  var i, k, f;
+  for(i = 0; i < fizzlers.length; i++){
+    f = fizzlers[i];
+    if(f.cool > 0){ f.cool -= dt; continue; }
+    var hitP = false;
+    var ph = playerHeight();
+    var samples = [0.22, 0.55, 0.92];
+    for(var s = 0; s < samples.length; s++){
+      var qx = player.pos.x - f.p.x, qy = player.pos.y + ph * samples[s] - f.p.y, qz = player.pos.z - f.p.z;
+      var sd = qx * f.n.x + qy * f.n.y + qz * f.n.z;
+      if(Math.abs(sd) > 0.34) continue;
+      var u = qx * f.right.x + qy * f.right.y + qz * f.right.z;
+      var v = qx * f.up.x + qy * f.up.y + qz * f.up.z;
+      if(Math.abs(u) < f.w * 0.5 + 0.22 && v > -f.h * 0.5 - 0.25 && v < f.h * 0.5 + 0.25){ hitP = true; break; }
+    }
+    var dissolved = false;
+    for(k = 0; k < cubes.length; k++){
+      var c = cubes[k];
+      var cx = c.group.position.x - f.p.x, cy = c.group.position.y - f.p.y, cz = c.group.position.z - f.p.z;
+      var csd = cx * f.n.x + cy * f.n.y + cz * f.n.z;
+      if(Math.abs(csd) > 0.36 + CUBE_HALF) continue;
+      var cu = cx * f.right.x + cy * f.right.y + cz * f.right.z;
+      var cv = cx * f.up.x + cy * f.up.y + cz * f.up.z;
+      if(Math.abs(cu) > f.w * 0.5 + 0.32 || cv < -f.h * 0.5 - 0.4 || cv > f.h * 0.5 + 0.4) continue;
+      if(heldCube === c){ heldCube = null; c.held = false; }
+      c.vel.set(0, 0, 0); c.held = false; c.lastPortal = -1; c.inGoo = false;
+      c.group.position.copy(c.spawn);
+      c.group.rotation.set(0, 0, 0);
+      dissolved = true;
+    }
+    if(hitP || dissolved){
+      var wiped = fizzlePortals();
+      if(dissolved) flash('CUBE DISSOLVED BY THE EMANCIPATION GRID', 2.0);
+      else if(wiped) flash('PORTALS EMANCIPATED', 1.8);
+      if(wiped || dissolved){
+        sfx('fizzle');
+        f.cool = 0.5;
+        shadowDirty = true;
+        unlockAch('fizzled');
+      } else {
+        f.cool = 0.15;
+      }
+    }
+  }
 }

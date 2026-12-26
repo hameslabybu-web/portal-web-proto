@@ -19,7 +19,7 @@ try {
   if(pbErr) pbErr.textContent = 'WEBGL NOT AVAILABLE IN THIS BROWSER';
   return;
 }
-var DPR_CAP = 1.5;
+var DPR_CAP = 1.25;
 var baseDPR = Math.min(window.devicePixelRatio || 1, DPR_CAP);
 var resScale = 1;
 renderer.setPixelRatio(baseDPR * resScale);
@@ -172,10 +172,60 @@ function drawGoo(g,w,h){
 }
 function drawExitText(g,w,h){
   g.clearRect(0,0,w,h);
-  g.font = '800 72px ui-monospace, Menlo, Consolas, monospace';
+  g.font = '800 72px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
   g.fillText('EXIT', w/2, h/2 + 5);
+}
+function drawHazard(g,w,h){
+  g.fillStyle = '#151a21'; g.fillRect(0,0,w,h);
+  g.fillStyle = '#ff8a1f';
+  var s = 32;
+  for(var i = -h; i < w + h; i += s * 2){
+    g.beginPath();
+    g.moveTo(i, 0); g.lineTo(i + s, 0); g.lineTo(i + s - h, h); g.lineTo(i - h, h); g.closePath(); g.fill();
+  }
+}
+function drawLogo(g,w,h){
+  g.clearRect(0,0,w,h);
+  var cx = w/2, cy = h/2;
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.beginPath(); g.arc(cx, cy, w*0.42, 0, TAU); g.fill();
+  g.globalCompositeOperation = 'destination-out';
+  var blades = 8, r = w*0.36;
+  for(var i = 0; i < blades; i++){
+    var a = (i / blades) * TAU;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * w*0.08, cy + Math.sin(a) * w*0.08);
+    g.lineTo(cx + Math.cos(a + 0.32) * r, cy + Math.sin(a + 0.32) * r);
+    g.lineTo(cx + Math.cos(a + 0.62) * r, cy + Math.sin(a + 0.62) * r);
+    g.closePath(); g.fill();
+  }
+  g.beginPath(); g.arc(cx, cy, w*0.075, 0, TAU); g.fill();
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = 'rgba(255,255,255,0.92)'; g.lineWidth = 6;
+  g.beginPath(); g.arc(cx, cy, w*0.43, 0, TAU); g.stroke();
+}
+function drawFizz(g,w,h){
+  g.clearRect(0,0,w,h);
+  var seed = 4242;
+  function rnd(){ seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  for(var x = 0; x < w; x += 6){
+    var v = rnd();
+    if(v < 0.45) continue;
+    var grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.5, 'rgba(255,255,255,' + (0.25 + v * 0.6).toFixed(2) + ')');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(x, 0, 2 + (v > 0.85 ? 2 : 0), h);
+  }
+  for(var k = 0; k < 26; k++){
+    g.fillStyle = 'rgba(255,255,255,' + (0.35 + rnd() * 0.5).toFixed(2) + ')';
+    g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 2, 6 + rnd() * 18);
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 3;
+  g.strokeRect(2, 2, w - 4, h - 4);
 }
 
 var TEX = (function buildTextures(){
@@ -197,7 +247,10 @@ var TEX = (function buildTextures(){
     frame: mk(makeCanvas(256,256,drawFrame), false),
     zone:  mk(makeCanvas(256,256,drawZone), false),
     glow:  mk(makeCanvas(64,64,drawGlow), false),
-    exitText: mk(makeCanvas(256,96,drawExitText), false)
+    exitText: mk(makeCanvas(256,96,drawExitText), false),
+    hazard: mk(makeCanvas(128,128,drawHazard), true),
+    logo:  mk(makeCanvas(256,256,drawLogo), false),
+    fizz:  mk(makeCanvas(128,256,drawFizz), true)
   };
 })();
 
@@ -206,13 +259,13 @@ function makeSignTexture(text, sub, color){
     g.fillStyle = 'rgba(9,13,19,0.96)'; g.fillRect(0,0,w,h);
     g.strokeStyle = 'rgba(143,212,255,0.55)'; g.lineWidth = 6; g.strokeRect(5,5,w-10,h-10);
     g.fillStyle = color || '#eaf3ff';
-    g.font = '800 44px ui-monospace, Menlo, Consolas, monospace';
+    g.font = '800 44px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, w/2, sub ? h*0.4 : h/2 + 2);
     if(sub){
       g.fillStyle = 'rgba(143,212,255,0.9)';
-      g.font = '600 22px ui-monospace, Menlo, Consolas, monospace';
-      g.fillText(sub, w/2, h*0.74);
+      g.font = '600 20px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+      g.fillText(sub, w/2, h*0.75);
     }
   });
   var t = new THREE.CanvasTexture(cnv);

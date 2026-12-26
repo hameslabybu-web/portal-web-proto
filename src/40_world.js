@@ -1,28 +1,33 @@
 /* =====================================================================
    40_world.js  —  constants, state, portal gun, portals, level objects
    ===================================================================== */
-var PLAYER_HALF = 0.3, PLAYER_H = 1.72, EYE = 1.58, GRAV = 19, RUN = 4.6, JUMP = 6.0, AIR_ACCEL = 3.4, MAX_FALL = 22;
+var PLAYER_HALF = 0.3, PLAYER_H = 1.72, PLAYER_CROUCH_H = 1.08, EYE = 1.58, EYE_CROUCH = 0.82;
+var GRAV = 19, RUN = 4.6, RUN_CROUCH = 2.7, JUMP = 6.0, AIR_ACCEL = 3.4, MAX_FALL = 22;
 var CUBE_HALF = 0.4, PORTAL_R = 0.55, PORTAL_MARGIN = 0.06, BASE_Y = -1.4, KILL_Y = -0.30, GOO_Y = -0.5;
 var PORTAL_COLORS = [0x39a8ff, 0xff8a2a];
 var PORTAL_GLOW = [0x8fd4ff, 0xffc07a];
 var EXIT_RADIUS = 0.85;
 var GUN_TIP = V3(0, 0, 0);
+var PORTAL_RT_W = 480, PORTAL_RT_H = 270;
 
-var player = { pos:V3(), vel:V3(), spawn:V3(0, 0, 7.5), yaw:0, pitch:0, grounded:false, teleCooldown:0, blockPortal:-1 };
+var player = { pos:V3(), vel:V3(), spawn:V3(0, 0, 7.5), yaw:0, pitch:0, grounded:false, teleCooldown:0, blockPortal:-1, crouch:false, eyeH:EYE };
 var keys = {};
 var mode = 'menu';
 var curIdx = 0, curLevel = null, elapsed = 0, exitUnlocked = true;
 var progress = { unlocked: 0, best: {} };
 var heldCube = null;
-var cubes = [], buttons = [];
+var cubes = [], switches = [], doors = [], fizzlers = [];
 var colliders = [], shootables = [], decos = [];
 var mats = null, levelGroup = null, levelTextures = [];
 var exitPos = V3(), exitObj = null;
 var shadowDirty = true;
-var fx = { recoil:0, flash:0, swayX:0, swayY:0, beamT:0, beamDur:0.16, walkT:0 };
-var statusFlash = { text:'', until:0 };
+var fx = { recoil:0, flash:0, flashIdx:0, swayX:0, swayY:0, beamT:0, beamDur:0.16, walkT:0, fovPunch:0, stepDist:0 };
 var raycaster = null;
 var animT = 0;
+var tpFlashV = 0;
+var worldQuiet = false;
+var runStats = { portals:0, teleports:0, steps:0, deaths:0, fling:0, distance:0 };
+function sfx(name, arg){ if(worldQuiet) return; SND.play(name, arg); }
 
 /* ---------- portal frame helper ---------- */
 function frameFor(normal, point){
@@ -35,23 +40,28 @@ function frameFor(normal, point){
   return { normal:n, up:up, right:right, mat:mat, inv:mat.clone().invert(), pos:point.clone() };
 }
 
-/* ---------- portals ---------- */
-function makePortal(idx){
-  var group = new THREE.Group();
-  group.visible = false;
-  scene.add(group);
-  var rt = new THREE.WebGLRenderTarget(640, 360, { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, stencilBuffer:false });
+/* ---------- portals (ping-pong render targets give free recursion) ---------- */
+function newPortalRT(tint){
+  var rt = new THREE.WebGLRenderTarget(PORTAL_RT_W, PORTAL_RT_H, { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, stencilBuffer:false });
   rt.texture.wrapS = rt.texture.wrapT = THREE.ClampToEdgeWrapping;
   rt.texture.encoding = THREE.sRGBEncoding;
   rt.texture.generateMipmaps = false;
   renderer.setRenderTarget(rt);
-  renderer.setClearColor(idx === 0 ? 0x07131f : 0x1c0d04, 1);
+  renderer.setClearColor(tint, 1);
   renderer.clear();
   renderer.setRenderTarget(null);
   renderer.setClearColor(0x090c11, 1);
+  return rt;
+}
+function makePortal(idx){
+  var group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  var tint = idx === 0 ? 0x07131f : 0x1c0d04;
+  var bufs = [newPortalRT(tint), newPortalRT(tint)];
 
-  var geo = new THREE.CircleGeometry(PORTAL_R, 48);
-  var viewMat = new THREE.MeshBasicMaterial({ map: rt.texture, side: THREE.FrontSide });
+  var geo = new THREE.CircleGeometry(PORTAL_R, 40);
+  var viewMat = new THREE.MeshBasicMaterial({ map: bufs[0].texture, side: THREE.FrontSide });
   var view = new THREE.Mesh(geo, viewMat);
   view.position.z = 0.008;
   group.add(view);
@@ -59,27 +69,28 @@ function makePortal(idx){
   var pa = geo.attributes.position, localXY = new Float32Array(pa.count * 2);
   for(var i = 0; i < pa.count; i++){ localXY[i*2] = pa.getX(i); localXY[i*2+1] = pa.getY(i); }
 
-  var backing = new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R * 1.34, 48), new THREE.MeshBasicMaterial({ color:0x080c12, side:THREE.DoubleSide }));
+  var backing = new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R * 1.34, 40), new THREE.MeshBasicMaterial({ color:0x080c12, side:THREE.DoubleSide }));
   backing.position.z = 0.002;
   group.add(backing);
 
-  var rim = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R, PORTAL_R * 1.1, 56, 1), new THREE.MeshBasicMaterial({ color:PORTAL_COLORS[idx], side:THREE.DoubleSide }));
+  var rim = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R, PORTAL_R * 1.1, 48, 1), new THREE.MeshBasicMaterial({ color:PORTAL_COLORS[idx], side:THREE.DoubleSide }));
   rim.position.z = 0.012;
   group.add(rim);
 
-  var rim2 = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R * 1.1, PORTAL_R * 1.15, 56, 1), new THREE.MeshBasicMaterial({ color:0x080c12, side:THREE.DoubleSide }));
+  var rim2 = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R * 1.1, PORTAL_R * 1.15, 48, 1), new THREE.MeshBasicMaterial({ color:0x080c12, side:THREE.DoubleSide }));
   rim2.position.z = 0.011;
   group.add(rim2);
 
-  var halo = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R * 1.02, PORTAL_R * 1.44, 56, 1), new THREE.MeshBasicMaterial({ color:PORTAL_GLOW[idx], transparent:true, opacity:0.3, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false }));
+  var halo = new THREE.Mesh(new THREE.RingGeometry(PORTAL_R * 1.02, PORTAL_R * 1.46, 48, 1), new THREE.MeshBasicMaterial({ color:PORTAL_GLOW[idx], transparent:true, opacity:0.3, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false }));
   halo.position.z = 0.014;
   group.add(halo);
 
   var light = new THREE.PointLight(PORTAL_COLORS[idx], 0, 6.5, 1.5);
   light.position.z = 0.65;
+  light.visible = false;
   group.add(light);
 
-  return { idx:idx, active:false, group:group, rt:rt, view:view, viewMat:viewMat, uvAttr:geo.attributes.uv, localXY:localXY, count:pa.count,
+  return { idx:idx, active:false, closing:false, open:0, group:group, bufs:bufs, latest:0, view:view, viewMat:viewMat, uvAttr:geo.attributes.uv, localXY:localXY, count:pa.count,
     rim:rim, halo:halo, light:light, pos:V3(), normal:V3(0,0,1), up:V3(0,1,0), right:V3(1,0,0), mat:new THREE.Matrix4(), inv:new THREE.Matrix4() };
 }
 var portals = [makePortal(0), makePortal(1)];
@@ -87,14 +98,32 @@ var portals = [makePortal(0), makePortal(1)];
 function clearPortals(){
   for(var i = 0; i < 2; i++){
     var p = portals[i];
-    p.active = false; p.group.visible = false; p.light.intensity = 0;
-    p.viewMat.color.setHex(0xffffff);
+    p.active = false; p.closing = false; p.open = 0;
+    p.group.visible = false; p.group.scale.setScalar(1);
+    p.light.intensity = 0; p.light.visible = false;
+    p.view.visible = false;
   }
   player.blockPortal = -1;
 }
-function updatePortalLight(p){
-  p.light.intensity = p.active ? 1.05 : 0;
+function portalReady(p){ return p.active && !p.closing && p.open > 0.55; }
+function fizzlePortals(){
+  var any = false;
+  for(var i = 0; i < 2; i++){
+    var p = portals[i];
+    if(p.active && !p.closing){ p.closing = true; any = true; }
+  }
+  if(any) player.blockPortal = -1;
+  return any;
 }
+
+/* ---------- portal placement ghost preview ---------- */
+var ghostRingMat = new THREE.MeshBasicMaterial({ color:0x9fe6ff, transparent:true, opacity:0.9, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending });
+var ghostCoreMat = new THREE.MeshBasicMaterial({ color:0x9fe6ff, transparent:true, opacity:0.15, side:THREE.DoubleSide, depthWrite:false });
+var ghostGroup = new THREE.Group();
+ghostGroup.add(new THREE.Mesh(new THREE.RingGeometry(PORTAL_R * 0.9, PORTAL_R * 1.02, 40), ghostRingMat));
+ghostGroup.add(new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R * 0.88, 32), ghostCoreMat));
+ghostGroup.visible = false;
+scene.add(ghostGroup);
 
 /* ---------- portal gun viewmodel ---------- */
 var gunGroup = new THREE.Group();
@@ -111,7 +140,7 @@ var GM = (function(){
     dark:  std(0x2a313c, 0.45, 0.65),
     grip:  std(0x343b47, 0.7, 0.25),
     suit:  std(0xe9edf2, 0.78, 0.06),
-    glove: std(0x2e3540, 0.62, 0.2),
+    glove: std(0x38404c, 0.62, 0.2),
     orange: std(0xff7a1f, 0.35, 0.3),
     blue: basic(0x8fd4ff),
     orangeL: basic(0xffc07a),
@@ -211,7 +240,8 @@ function updateGun(dt){
   var bobX = Math.cos(fx.walkT) * 0.009 * moving;
   var bobY = Math.abs(Math.sin(fx.walkT)) * 0.011 * moving;
   var rc = fx.recoil * fx.recoil;
-  gunGroup.position.set(GUN_BASE.x + bobX + fx.swayX, GUN_BASE.y - bobY + fx.swayY - (player.grounded ? 0 : 0.014) - rc * 0.02, GUN_BASE.z + fx.recoil * 0.07);
+  var crouchDrop = player.crouch ? -0.035 : 0;
+  gunGroup.position.set(GUN_BASE.x + bobX + fx.swayX, GUN_BASE.y - bobY + fx.swayY + crouchDrop - (player.grounded ? 0 : 0.014) - rc * 0.02, GUN_BASE.z + fx.recoil * 0.07);
   gunGroup.rotation.set(fx.recoil * 0.16 + fx.swayY * 1.4, fx.swayX * 1.8, fx.swayX * 0.9);
   GM.flash.opacity = fx.flash * 0.85;
   gunFlash.visible = fx.flash > 0.02;
@@ -253,22 +283,22 @@ function updateBeamFx(dt){
   if(fx.beamT <= 0){ shotBeam.visible = false; shotGlow.visible = false; }
 }
 
-/* ---------- level materials ---------- */
+/* ---------- level materials (Lambert = cheap per-pixel) ---------- */
 function makeLevelMats(th){
   var m = {};
-  function std(key, color, rough, metal){ return new THREE.MeshStandardMaterial({ map:TEX[key], color:color, roughness:rough, metalness:metal }); }
-  m.wall = std('wall', th.wall, 0.85, 0.04);
-  m.floor = std('floor', th.floor, 0.78, 0.08);
-  m.block = std('block', th.block, 0.8, 0.06);
-  m.ceil = std('ceil', th.ceil, 0.92, 0.02);
-  m.dark = std('dark', th.dark, 0.7, 0.22);
-  m.goo = new THREE.MeshStandardMaterial({ map:TEX.goo, color:th.goo, emissive:th.goo, emissiveMap:TEX.goo, emissiveIntensity:0.55, roughness:0.18, metalness:0.05 });
+  function lam(key, color){ return new THREE.MeshLambertMaterial({ map:TEX[key], color:color }); }
+  m.wall = lam('wall', th.wall);
+  m.floor = lam('floor', th.floor);
+  m.block = lam('block', th.block);
+  m.ceil = lam('ceil', th.ceil);
+  m.dark = lam('dark', th.dark);
+  m.goo = new THREE.MeshLambertMaterial({ map:TEX.goo, color:th.goo, emissive:th.goo, emissiveMap:TEX.goo, emissiveIntensity:0.62 });
   return m;
 }
 var SHARED_TEX = null;
 function isSharedTex(t){
   if(!SHARED_TEX){
-    SHARED_TEX = [TEX.wall, TEX.floor, TEX.block, TEX.ceil, TEX.dark, TEX.goo, TEX.cube, TEX.frame, TEX.zone, TEX.glow, TEX.exitText];
+    SHARED_TEX = [TEX.wall, TEX.floor, TEX.block, TEX.ceil, TEX.dark, TEX.goo, TEX.cube, TEX.frame, TEX.zone, TEX.glow, TEX.exitText, TEX.hazard, TEX.logo, TEX.fizz];
   }
   return SHARED_TEX.indexOf(t) >= 0;
 }
@@ -339,6 +369,18 @@ function addSign(s){
   m.rotation.y = ry;
   levelGroup.add(m);
 }
+function addLamp(l){
+  var col = l.c || 0xf4f8ff;
+  var m = new THREE.Mesh(new THREE.PlaneGeometry(l.s[0], l.s[1]), new THREE.MeshBasicMaterial({ color:col, side:THREE.DoubleSide }));
+  m.rotation.x = HALF_PI;
+  m.position.set(l.p[0], l.p[1], l.p[2]);
+  levelGroup.add(m);
+  var gMat = new THREE.MeshBasicMaterial({ map:TEX.glow, color:col, transparent:true, opacity:0.2, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide });
+  var g = new THREE.Mesh(new THREE.PlaneGeometry(l.s[0] * 1.6, l.s[1] * 1.6), gMat);
+  g.rotation.x = HALF_PI; g.position.set(l.p[0], l.p[1] - 0.025, l.p[2]);
+  levelGroup.add(g);
+  decos.push({ mat:gMat, base:0.2, pulse:0.04, phase:Math.random() * 6 });
+}
 function buildRoom(room){
   var x0 = room.x0, x1 = room.x1, z0 = room.z0, z1 = room.z1, h = room.h, yb = BASE_Y, th = 0.6;
   var walls = room.walls || {};
@@ -355,6 +397,32 @@ function buildRoom(room){
     var ov = walls[key] || {};
     if(ov.skip) continue;
     addLevelBox({ x:[d[0], d[1]], y:[d[2], d[3]], z:[d[4], d[5]], s:ov.s || (key === 'ceil' ? 'ceil' : 'wall'), p:ov.p !== false, reg:ov.reg || reg, shadow:key !== 'ceil' });
+  }
+  /* ceiling light bars */
+  var spanX = x1 - x0, spanZ = z1 - z0;
+  var cols = Math.max(1, Math.round(spanX / 6.5)), rows = Math.max(1, Math.round(spanZ / 6.5));
+  var lightMat = new THREE.MeshBasicMaterial({ color:0xdff0ff });
+  var glowMat = new THREE.MeshBasicMaterial({ map:TEX.glow, color:0xbfe0ff, transparent:true, opacity:0.32, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide });
+  for(var r = 0; r < rows; r++){
+    for(var c = 0; c < cols; c++){
+      var lx = x0 + spanX * (c + 0.5) / cols, lz = z0 + spanZ * (r + 0.5) / rows;
+      var bw = Math.min(3.4, spanX / cols * 0.55);
+      var bar = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.06, 0.42), lightMat);
+      bar.position.set(lx, h - 0.035, lz);
+      levelGroup.add(bar);
+      var glow = new THREE.Mesh(new THREE.PlaneGeometry(bw * 1.35, 0.9), glowMat);
+      glow.rotation.x = HALF_PI;
+      glow.position.set(lx, h - 0.075, lz);
+      levelGroup.add(glow);
+    }
+  }
+  /* aperture logo decals on the side walls */
+  var logoMat = new THREE.MeshBasicMaterial({ map:TEX.logo, color:0xdff1ff, transparent:true, opacity:0.26, depthWrite:false });
+  if(spanZ > 9){
+    var la = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), logoMat);
+    la.position.set(x0 + 0.012, h - 1.55, z0 + 2.6); la.rotation.y = HALF_PI; levelGroup.add(la);
+    var lb = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), logoMat);
+    lb.position.set(x1 - 0.012, h - 1.55, z1 - 2.6); lb.rotation.y = -HALF_PI; levelGroup.add(lb);
   }
 }
 
@@ -396,12 +464,17 @@ function makeCube(x, y, z){
   return c;
 }
 
-/* ---------- buttons ---------- */
-var btnMetalMat = null;
-function makeButton(b){
-  if(!btnMetalMat) btnMetalMat = new THREE.MeshStandardMaterial({ color:0x3a4250, roughness:0.4, metalness:0.75 });
+/* ---------- switches: pedestal buttons + floor pressure plates ---------- */
+var btnMetalMat = null, plateBaseMat = null;
+function makeSwitch(def){
+  if(Array.isArray(def)) return makeButton(def[0], def[1], def[2]);
+  if(def.t === 'plate') return makePlate(def.p[0], def.p[1], def.p[2], def.r || 0.95);
+  return makeButton(def.p[0], def.p[1], def.p[2]);
+}
+function makeButton(x, y, z){
+  if(!btnMetalMat) btnMetalMat = new THREE.MeshLambertMaterial({ color:0x3a4250 });
   var grp = new THREE.Group();
-  grp.position.set(b[0], b[1], b[2]);
+  grp.position.set(x, y, z);
   var base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.74, 0.09, 30), btnMetalMat);
   base.position.y = 0.045; base.receiveShadow = true; grp.add(base);
   var ringMat = new THREE.MeshStandardMaterial({ color:0xff4a5a, emissive:0x8a1820, emissiveIntensity:0.5, roughness:0.35, metalness:0.4 });
@@ -414,46 +487,209 @@ function makeButton(b){
   var glyph = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), glyphMat);
   glyph.rotation.x = -HALF_PI; glyph.position.y = 0.127; grp.add(glyph);
   levelGroup.add(grp);
-  var btn = { x:b[0], y:b[1], z:b[2], pos:V3(b[0], b[1], b[2]), group:grp, pad:pad, glyph:glyph, padMat:padMat, ringMat:ringMat, glyphMat:glyphMat, pressed:false };
-  buttons.push(btn);
-  return btn;
+  var sw = { kind:'button', x:x, y:y, z:z, r:0.92, pos:V3(x, y, z), group:grp, pad:pad, glyph:glyph, padMat:padMat, ringMat:ringMat, glyphMat:glyphMat, pressed:false };
+  switches.push(sw);
+  return sw;
 }
-function updateButtonVisuals(b){
-  var p = b.pressed;
-  b.padMat.color.setHex(p ? 0x39ff9a : 0xff4a5a);
-  b.padMat.emissive.setHex(p ? 0x1cff7a : 0x8a1820);
-  b.padMat.emissiveIntensity = p ? 0.9 : 0.45;
-  b.ringMat.color.setHex(p ? 0x39ff9a : 0xff4a5a);
-  b.ringMat.emissive.setHex(p ? 0x1cff7a : 0x8a1820);
-  b.ringMat.emissiveIntensity = p ? 1.0 : 0.5;
-  b.glyphMat.color.setHex(p ? 0xc8ffe2 : 0xffd0d6);
-  b.pad.position.y = p ? 0.04 : 0.075;
-  b.glyph.position.y = p ? 0.092 : 0.127;
+function makePlate(x, y, z, r){
+  if(!plateBaseMat) plateBaseMat = new THREE.MeshLambertMaterial({ color:0x262e39 });
+  var grp = new THREE.Group();
+  grp.position.set(x, y, z);
+  var base = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.16, r + 0.2, 0.036, 40), plateBaseMat);
+  base.position.y = 0.018; base.receiveShadow = true; grp.add(base);
+  var ringMat = new THREE.MeshStandardMaterial({ color:0xff4a5a, emissive:0x8a1820, emissiveIntensity:0.5, roughness:0.35, metalness:0.4 });
+  var ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.055, 0.036, 10, 44), ringMat);
+  ring.rotation.x = HALF_PI; ring.position.y = 0.05; grp.add(ring);
+  var padMat = new THREE.MeshStandardMaterial({ color:0xff4a5a, emissive:0x8a1820, emissiveIntensity:0.45, roughness:0.42, metalness:0.28 });
+  var pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.02, 0.034, 44), padMat);
+  pad.position.y = 0.03; pad.castShadow = true; pad.receiveShadow = true; grp.add(pad);
+  var glyphMat = new THREE.MeshBasicMaterial({ map:TEX.frame, color:0xffd0d6, transparent:true, depthWrite:false });
+  var glyph = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.15, r * 1.15), glyphMat);
+  glyph.rotation.x = -HALF_PI; glyph.position.y = 0.05; grp.add(glyph);
+  levelGroup.add(grp);
+  var sw = { kind:'plate', x:x, y:y, z:z, r:r, pos:V3(x, y, z), group:grp, pad:pad, glyph:glyph, padMat:padMat, ringMat:ringMat, glyphMat:glyphMat, pressed:false };
+  switches.push(sw);
+  return sw;
 }
-function refreshButtons(){
-  var i, k;
-  for(i = 0; i < buttons.length; i++){
-    var b = buttons[i], was = b.pressed, hit = false;
+function updateSwitchVisual(s){
+  var p = s.pressed;
+  s.padMat.color.setHex(p ? 0x39ff9a : 0xff4a5a);
+  s.padMat.emissive.setHex(p ? 0x1cff7a : 0x8a1820);
+  s.padMat.emissiveIntensity = p ? 0.9 : 0.45;
+  s.ringMat.color.setHex(p ? 0x39ff9a : 0xff4a5a);
+  s.ringMat.emissive.setHex(p ? 0x1cff7a : 0x8a1820);
+  s.ringMat.emissiveIntensity = p ? 1.0 : 0.5;
+  s.glyphMat.color.setHex(p ? 0xc8ffe2 : 0xffd0d6);
+  if(s.kind === 'button'){
+    s.pad.position.y = p ? 0.04 : 0.075;
+    s.glyph.position.y = p ? 0.092 : 0.127;
+  } else {
+    s.pad.position.y = p ? 0.014 : 0.03;
+    s.glyph.position.y = p ? 0.035 : 0.05;
+  }
+}
+function switchPressed(s){
+  var k, c;
+  if(s.kind === 'button'){
     for(k = 0; k < cubes.length; k++){
-      var c = cubes[k];
+      c = cubes[k];
       if(c.held) continue;
-      var dx = c.group.position.x - b.x, dz = c.group.position.z - b.z;
+      var dx = c.group.position.x - s.x, dz = c.group.position.z - s.z;
       var bottom = c.group.position.y - CUBE_HALF;
-      if(dx * dx + dz * dz < 0.92 * 0.92 && bottom > b.y - 0.09 && bottom < b.y + 0.22 && Math.abs(c.vel.y) < 3.0 && !c.inGoo){ hit = true; break; }
+      if(dx * dx + dz * dz < 0.92 * 0.92 && bottom > s.y - 0.09 && bottom < s.y + 0.22 && Math.abs(c.vel.y) < 3.0 && !c.inGoo) return true;
     }
-    b.pressed = hit;
-    if(hit !== was) updateButtonVisuals(b);
+    return false;
+  }
+  for(k = 0; k < cubes.length; k++){
+    c = cubes[k];
+    if(c.held) continue;
+    var cdx = c.group.position.x - s.x, cdz = c.group.position.z - s.z;
+    var cbottom = c.group.position.y - CUBE_HALF;
+    if(cdx * cdx + cdz * cdz < s.r * s.r && Math.abs(cbottom - s.y) < 0.18 && Math.abs(c.vel.y) < 4.0 && !c.inGoo) return true;
+  }
+  if(player.grounded){
+    var pdx = player.pos.x - s.x, pdz = player.pos.z - s.z;
+    if(pdx * pdx + pdz * pdz < s.r * s.r * 0.86 && Math.abs(player.pos.y - s.y) < 0.16) return true;
+  }
+  return false;
+}
+function refreshSwitches(){
+  var i, j, s, hit;
+  for(i = 0; i < switches.length; i++){
+    s = switches[i];
+    hit = switchPressed(s);
+    if(hit !== s.pressed){
+      s.pressed = hit;
+      updateSwitchVisual(s);
+      sfx(s.kind === 'button' ? (hit ? 'buttonDown' : 'buttonUp') : (hit ? 'plateDown' : 'plateUp'));
+      if(hit) unlockAch('first_button_cube');
+      shadowDirty = true;
+    }
   }
   var all = true;
-  for(i = 0; i < buttons.length; i++){ if(!buttons[i].pressed){ all = false; break; } }
-  var changed = (all !== exitUnlocked);
-  exitUnlocked = all;
-  if(changed){
+  for(i = 0; i < switches.length; i++){ if(!switches[i].pressed){ all = false; break; } }
+  if(all !== exitUnlocked){
+    exitUnlocked = all;
     updateExitVisuals();
     shadowDirty = true;
-    if(buttons.length) flash(all ? 'EXIT UNLOCKED' : 'EXIT LOCKED', 2.2);
+    if(switches.length){
+      flash(all ? 'EXIT UNLOCKED' : 'EXIT LOCKED', 2.2);
+      sfx(all ? 'unlock' : 'lock');
+    }
+  }
+  for(i = 0; i < doors.length; i++){
+    var d = doors[i], want = true;
+    for(j = 0; j < d.need.length; j++){
+      var idx = d.need[j];
+      if(!switches[idx] || !switches[idx].pressed){ want = false; break; }
+    }
+    d.target = want;
   }
   updateStatusHud();
+}
+
+/* ---------- sliding doors ---------- */
+function makeDoorTexture(){
+  var cnv = makeCanvas(256, 256, function(g, w, h){
+    drawPanel(g, w, h, '#5b6676', 'rgba(14,18,24,0.85)', 'rgba(255,255,255,0.08)', true, 'rgba(255,255,255,0.07)');
+    g.save(); g.beginPath(); g.rect(0, 0, w, 46); g.clip(); drawHazard(g, w, h); g.restore();
+    g.save(); g.beginPath(); g.rect(0, h - 46, w, 46); g.clip(); g.translate(0, h - 46); drawHazard(g, w, h); g.restore();
+    g.fillStyle = '#10151c'; g.fillRect(0, 46, w, 6); g.fillRect(0, h - 52, w, 6);
+    g.fillStyle = 'rgba(8,11,15,0.55)';
+    g.beginPath(); g.moveTo(w * 0.5 - 20, h * 0.36); g.lineTo(w * 0.5 + 20, h * 0.36); g.lineTo(w * 0.5 + 20, h * 0.5); g.lineTo(w * 0.5 + 42, h * 0.5); g.lineTo(w * 0.5, h * 0.66); g.lineTo(w * 0.5 - 42, h * 0.5); g.lineTo(w * 0.5 - 20, h * 0.5); g.closePath(); g.fill();
+  });
+  var t = new THREE.CanvasTexture(cnv);
+  t.encoding = THREE.sRGBEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function makeDoor(def){
+  var b = def.b;
+  var w = b[1] - b[0], h = b[3] - b[2], d = b[5] - b[4];
+  var tex = makeDoorTexture();
+  levelTextures.push(tex);
+  var dm = new THREE.MeshStandardMaterial({ map:tex, roughness:0.55, metalness:0.35 });
+  var side = new THREE.MeshLambertMaterial({ color:0x3b4452 });
+  var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [dm, dm, side, side, dm, dm]);
+  mesh.position.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.userData.portalable = false;
+  levelGroup.add(mesh);
+  shootables.push(mesh);
+  var box = new THREE.Box3(V3(b[0], b[2], b[4]), V3(b[1], b[3], b[5]));
+  colliders.push(box);
+  var ledMat = new THREE.MeshBasicMaterial({ color:0xff4a5a });
+  var led = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.42, Math.min(w, 1.2)), 0.05, 0.06), ledMat);
+  led.position.set((b[0] + b[1]) / 2, b[3] + 0.06, (b[4] + b[5]) / 2);
+  levelGroup.add(led);
+  var door = { b:b, baseMin:V3(b[0], b[2], b[4]), baseMax:V3(b[1], b[3], b[5]), slide:V3(def.slide[0], def.slide[1], def.slide[2]),
+    need:def.need || [], mesh:mesh, box:box, ledMat:ledMat, open:0, target:false, want:false };
+  doors.push(door);
+  return door;
+}
+function doorOccupied(d){
+  var mn = d.box.min, mx = d.box.max;
+  var ph = player.crouch ? PLAYER_CROUCH_H : PLAYER_H;
+  if(player.pos.x > mn.x - 0.26 && player.pos.x < mx.x + 0.26 && player.pos.z > mn.z - 0.26 && player.pos.z < mx.z + 0.26 &&
+     player.pos.y < mx.y && player.pos.y + ph > mn.y) return true;
+  for(var k = 0; k < cubes.length; k++){
+    var p = cubes[k].group.position;
+    if(p.x > mn.x - 0.44 && p.x < mx.x + 0.44 && p.z > mn.z - 0.44 && p.z < mx.z + 0.44 && p.y > mn.y - 0.44 && p.y < mx.y + 0.44) return true;
+  }
+  return false;
+}
+function setDoorOpen(d, open){
+  d.open = open;
+  var e = open * open * (3 - 2 * open);
+  d.mesh.position.set((d.b[0] + d.b[1]) * 0.5 + d.slide.x * e, (d.b[2] + d.b[3]) * 0.5 + d.slide.y * e, (d.b[4] + d.b[5]) * 0.5 + d.slide.z * e);
+  d.box.min.set(d.baseMin.x + d.slide.x * e, d.baseMin.y + d.slide.y * e, d.baseMin.z + d.slide.z * e);
+  d.box.max.set(d.baseMax.x + d.slide.x * e, d.baseMax.y + d.slide.y * e, d.baseMax.z + d.slide.z * e);
+  d.ledMat.color.setHex(d.open > 0.5 ? 0x39ff9a : 0xff4a5a);
+}
+function updateDoors(dt){
+  for(var i = 0; i < doors.length; i++){
+    var d = doors[i];
+    var want = d.target || (d.open > 0.0001 && doorOccupied(d));
+    if(want !== d.want){ d.want = want; sfx(want ? 'doorOpen' : 'doorClose'); }
+    var prev = d.open, next = prev;
+    if(want) next = Math.min(1, prev + dt / 0.42);
+    else next = Math.max(0, prev - dt / 0.42);
+    if(next !== prev){
+      setDoorOpen(d, next);
+      shadowDirty = true;
+    }
+  }
+}
+
+/* ---------- emancipation grids (fizzlers) ---------- */
+var fizzFrameMat = null, fizzGlowMat = null;
+function makeFizzler(def){
+  if(!fizzFrameMat){ fizzFrameMat = new THREE.MeshLambertMaterial({ color:0x2a3340 }); fizzGlowMat = new THREE.MeshBasicMaterial({ color:0x9fe8ff }); }
+  var n = V3(def.n[0], def.n[1], def.n[2]).normalize();
+  var fr = frameFor(n, V3(def.p[0], def.p[1], def.p[2]));
+  var grp = new THREE.Group();
+  grp.position.copy(fr.pos);
+  grp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.normal));
+  var w = def.w, h = def.h;
+  var mat = new THREE.MeshBasicMaterial({ map:TEX.fizz, transparent:true, opacity:0.6, color:0x9fe8ff, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide });
+  grp.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat));
+  function bar(sx, sy, sz, x, y, z, m){
+    var b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
+    b.position.set(x, y, z);
+    grp.add(b);
+    return b;
+  }
+  bar(0.1, h + 0.12, 0.1, -w / 2 - 0.03, 0, 0, fizzFrameMat);
+  bar(0.1, h + 0.12, 0.1, w / 2 + 0.03, 0, 0, fizzFrameMat);
+  bar(w + 0.16, 0.1, 0.1, 0, h / 2 + 0.03, 0, fizzFrameMat);
+  bar(w + 0.16, 0.07, 0.09, 0, -h / 2 - 0.025, 0, fizzFrameMat);
+  bar(0.035, h, 0.11, -w / 2 - 0.03, 0, 0, fizzGlowMat);
+  bar(0.035, h, 0.11, w / 2 + 0.03, 0, 0, fizzGlowMat);
+  bar(w, 0.035, 0.11, 0, h / 2 + 0.03, 0, fizzGlowMat);
+  levelGroup.add(grp);
+  var f = { p:fr.pos.clone(), n:fr.normal.clone(), right:fr.right.clone(), up:fr.up.clone(), w:w, h:h, grp:grp, mat:mat, cool:0 };
+  fizzlers.push(f);
+  return f;
 }
 
 /* ---------- exit pad ---------- */
@@ -461,7 +697,7 @@ function makeExit(ex){
   exitPos.set(ex[0], ex[1], ex[2]);
   var grp = new THREE.Group();
   grp.position.copy(exitPos);
-  if(!btnMetalMat) btnMetalMat = new THREE.MeshStandardMaterial({ color:0x3a4250, roughness:0.4, metalness:0.75 });
+  if(!btnMetalMat) btnMetalMat = new THREE.MeshLambertMaterial({ color:0x3a4250 });
   var base = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.62, 0.07, 44), btnMetalMat);
   base.position.y = 0.035; base.receiveShadow = true; grp.add(base);
   var ringMat = new THREE.MeshStandardMaterial({ color:0xff4a5a, emissive:0x8a1820, emissiveIntensity:0.4, roughness:0.35, metalness:0.3 });
@@ -481,6 +717,7 @@ function makeExit(ex){
   sprite.scale.set(1.7, 0.64, 1); sprite.position.y = 2.95; grp.add(sprite);
   var light = new THREE.PointLight(0x4dffa1, 1.2, 7, 1.6);
   light.position.set(0, 1.0, 0); grp.add(light);
+  light.visible = false;
   levelGroup.add(grp);
   exitObj = { group:grp, padMat:padMat, ringMat:ringMat, tickMat:tickMat, beamMat:beamMat, beam:beam, spriteMat:spriteMat, sprite:sprite, light:light };
 }
@@ -499,13 +736,15 @@ function updateExitVisuals(){
   o.beamMat.opacity = on ? 0.2 : 0;
   o.light.color.setHex(on ? 0x4dffa1 : 0xff4a5a);
   o.light.intensity = on ? 1.2 : 0.0;
+  o.light.visible = on;
   o.spriteMat.color.setHex(on ? 0x8dffbe : 0xff7a86);
   o.spriteMat.opacity = on ? 1 : 0.8;
 }
 
 /* ---------- clear / load / restart ---------- */
+var levelStaticMats = null;
 function clearLevel(){
-  cubes = []; buttons = []; heldCube = null; exitObj = null;
+  cubes = []; switches = []; doors = []; fizzlers = []; heldCube = null; exitObj = null;
   colliders = []; shootables = []; decos = [];
   if(levelGroup){
     scene.remove(levelGroup);
@@ -515,7 +754,7 @@ function clearLevel(){
         var ms = Array.isArray(o.material) ? o.material : [o.material];
         for(var i = 0; i < ms.length; i++){
           var m = ms[i];
-          if(!m || m === cubeBodyMat || m === cubeBarMat || m === btnMetalMat || !m.dispose) continue;
+          if(!m || m === cubeBodyMat || m === cubeBarMat || m === btnMetalMat || m === plateBaseMat || m === fizzFrameMat || m === fizzGlowMat || !m.dispose) continue;
           if(m.map && !isSharedTex(m.map)) m.map.dispose();
           m.dispose();
         }
@@ -529,6 +768,7 @@ function clearLevel(){
   scene.add(levelGroup);
   clearPortals();
   shotBeam.visible = false; shotGlow.visible = false; fx.beamT = 0;
+  ghostGroup.visible = false;
 }
 function resetPlayer(yaw){
   player.pos.copy(player.spawn);
@@ -538,9 +778,12 @@ function resetPlayer(yaw){
   player.grounded = true;
   player.teleCooldown = 0;
   player.blockPortal = -1;
+  player.crouch = false;
+  player.eyeH = EYE;
   heldCube = null;
   for(var i = 0; i < cubes.length; i++) cubes[i].held = false;
   keys = {};
+  touchReset();
 }
 function loadLevel(idx){
   idx = clamp(idx, 0, LEVELS.length - 1);
@@ -574,6 +817,7 @@ function loadLevel(idx){
   for(i = 0; i < (L.boxes || []).length; i++) addLevelBox(L.boxes[i]);
   for(i = 0; i < (L.zones || []).length; i++) addZone(L.zones[i]);
   for(i = 0; i < (L.signs || []).length; i++) addSign(L.signs[i]);
+  for(i = 0; i < (L.lamps || []).length; i++) addLamp(L.lamps[i]);
   /* goo surface */
   var goo = new THREE.Mesh(new THREE.PlaneGeometry(L.room.x1 - L.room.x0, L.room.z1 - L.room.z0), mats.goo);
   goo.rotation.x = -HALF_PI;
@@ -581,15 +825,20 @@ function loadLevel(idx){
   goo.receiveShadow = true;
   levelGroup.add(goo);
   for(i = 0; i < (L.cubes || []).length; i++) makeCube(L.cubes[i][0], L.cubes[i][1], L.cubes[i][2]);
-  for(i = 0; i < (L.buttons || []).length; i++) makeButton(L.buttons[i]);
+  for(i = 0; i < (L.buttons || []).length; i++) makeSwitch(L.buttons[i]);
+  for(i = 0; i < (L.fizzlers || []).length; i++) makeFizzler(L.fizzlers[i]);
+  for(i = 0; i < (L.doors || []).length; i++) makeDoor(L.doors[i]);
   makeExit(L.exit);
   player.spawn.set(L.spawn[0], L.spawn[1], L.spawn[2]);
   resetPlayer(L.spawnYaw || 0);
   elapsed = 0;
+  runStats = { portals:0, teleports:0, steps:0, deaths:0, fling:0, distance:0 };
   exitUnlocked = false;
-  refreshButtons();
+  refreshSwitches();
+  for(i = 0; i < doors.length; i++){ setDoorOpen(doors[i], 0); doors[i].want = false; }
   updateExitVisuals();
-  fx.recoil = 0; fx.flash = 0; fx.swayX = 0; fx.swayY = 0; fx.walkT = 0;
+  fx.recoil = 0; fx.flash = 0; fx.swayX = 0; fx.swayY = 0; fx.walkT = 0; fx.fovPunch = 0; fx.stepDist = 0;
+  tpFlashV = 0; camera.fov = settings.fov; camera.updateProjectionMatrix();
   updateLevelHud();
   shadowDirty = true;
 }
@@ -605,9 +854,14 @@ function restartLevel(){
   }
   heldCube = null;
   clearPortals();
+  for(i = 0; i < fizzlers.length; i++) fizzlers[i].cool = 0;
   elapsed = 0;
-  refreshButtons();
+  runStats.portals = 0; runStats.teleports = 0; runStats.steps = 0; runStats.distance = 0; runStats.fling = 0;
+  exitUnlocked = false;
+  refreshSwitches();
+  for(i = 0; i < doors.length; i++){ setDoorOpen(doors[i], 0); doors[i].want = false; }
   updateExitVisuals();
+  fx.fovPunch = 0; tpFlashV = 0;
   updateLevelHud();
   shadowDirty = true;
 }
